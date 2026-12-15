@@ -1,0 +1,82 @@
+from django.db import models
+from django.utils.text import slugify
+
+
+class Region(models.Model):
+    """A continent the user picks; drives which daily background photos they see."""
+
+    name = models.CharField(max_length=60, unique=True)
+    slug = models.SlugField(max_length=60, unique=True, blank=True)
+    cover_image = models.ImageField(upload_to='regions/covers/', blank=True)
+    order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['order', 'id']
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)
+        super().save(*args, **kwargs)
+
+
+class RegionPhoto(models.Model):
+    """One of the ~30 daily backgrounds of a region. Day N of every month shows
+    photo at position N (wrapping if there are fewer photos than days)."""
+
+    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='photos')
+    position = models.PositiveIntegerField(help_text='1 = first day of the month')
+    image = models.ImageField(upload_to='regions/photos/')
+
+    class Meta:
+        ordering = ['region', 'position', 'id']
+        unique_together = [('region', 'position')]
+
+    def __str__(self):
+        return f'{self.region} · day {self.position}'
+
+
+class DailyQuote(models.Model):
+    """The daily banner sentence. Day N of every month shows quote N (wrapping)."""
+
+    position = models.PositiveIntegerField(unique=True, help_text='1 = first day of the month')
+    text = models.TextField()
+
+    class Meta:
+        ordering = ['position']
+
+    def __str__(self):
+        return f'{self.position}. {self.text[:50]}'
+
+
+class Page(models.Model):
+    class Slug(models.TextChoices):
+        ABOUT = 'about', 'About Us'
+        TERMS = 'terms', 'Terms & Conditions'
+        PRIVACY = 'privacy', 'Privacy Policy'
+
+    slug = models.SlugField(choices=Slug.choices, unique=True)
+    title = models.CharField(max_length=120)
+    body = models.TextField(help_text='Separate sections with a blank line. A line starting with "# " is a section heading.')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.title
+
+
+class Faq(models.Model):
+    question = models.CharField(max_length=255)
+    answer = models.TextField()
+    order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['order', 'id']
+        verbose_name = 'FAQ'
+        verbose_name_plural = 'FAQs'
+
+    def __str__(self):
+        return self.question

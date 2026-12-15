@@ -1,0 +1,152 @@
+import datetime as dt
+from unittest import mock
+
+from accounts.models import Plan, User
+from common.testing import MediaTestCase, png
+from content.models import DailyQuote, Region, RegionPhoto
+
+from .models import UserBackground
+
+API = '/api/v1'
+
+
+class DiaryTests(MediaTestCase):
+    def setUp(self):
+        self.europe = Region.objects.create(name='Europe')
+        self.asia = Region.objects.create(name='Asia')
+        for pos in range(1, 31):
+            RegionPhoto.objects.create(region=self.europe, position=pos, image=png(f'eu{pos}.png'))
+            RegionPhoto.objects.create(region=self.asia, position=pos, image=png(f'as{pos}.png'))
+        for pos in range(1, 31):
+            DailyQuote.objects.create(position=pos, text=f'Quote {pos}')
+        self.user = User.objects.create_user('mama@example.com', 'secret123', region=self.europe)
+        self.client.force_authenticate(self.user)
+
+    def fake_today(self, date):
+        return mock.patch('diary.api._today', return_value=date)
+
+    def test_rotation_by_day_of_month(self):
+        day1 = self.client.get(f'{API}/days/2026-11-01').json()['data']
+        day1_next_month = self.client.get(f'{API}/days/2026-10-01').json()['data']
+        day31 = self.client.get(f'{API}/days/2026-10-31').json()['data']
+        self.assertEqual(day1['quote'], 'Quote 1')
+        self.assertIn('eu1', day1['background_url'])
+        self.assertEqual(day1['background_url'], day1_next_month['background_url'])
+        # 30 photos → the 31st wraps to photo 1
+        self.assertEqual(day31['quote'], 'Quote 1')
+        self.assertIn('eu1', day31['background_url'])
+
+    def test_entry_keeps_region_after_region_change(self):
+        self.client.put(f'{API}/entries/2026-11-05', {'note': 'Hola'}, format='json')
+        self.user.region = self.asia
+        self.user.save()
+        old = self.client.get(f'{API}/days/2026-11-05').json()['data']
+        new = self.client.get(f'{API}/days/2026-11-06').json()['data']
+        self.assertIn('eu5', old['background_url'])
+        self.assertIn('as6', new['background_url'])
+        self.assertEqual(old['entry']['note'], 'Hola')
+
+    def test_paid_user_own_backgrounds_win(self):
+        self.user.plan = Plan.MONTHLY
+        self.user.save()
+        UserBackground.objects.create(user=self.user, position=3, image=png('mine3.png'))
+        day = self.client.get(f'{API}/days/2026-11-03').json()['data']
+        self.assertIn('mine3', day['background_url'])
+
+    def test_own_backgrounds_require_paid_plan(self):
+        res = self.client.post(f'{API}/me/backgrounds', {'position': 1, 'image': png()}, format='multipart')
+        self.assertEqual(res.status_code, 403)
+
+    def test_free_plan_media_limits(self):
+        url = f'{API}/entries/2026-11-05/media'
+        first = self.client.post(url, {'kind': 'photo', 'file': png('a.png')}, format='multipart')
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(len(first.json()['data']['media']), 1)
+        self.assertTrue(first.json()['data']['cover_url'])
+
+        second = self.client.post(url, {'kind': 'photo', 'file': png('b.png')}, format='multipart')
+        self.assertEqual(second.status_code, 403)
+        self.assertIn('1 photo per day', second.json()['message'])
+
+        video = self.client.post(f'{API}/entries/2026-11-06/media', {
+            'kind': 'video', 'file': png('c.mp4'),
+        }, format='multipart')
+        self.assertEqual(video.status_code, 403)
+        # a rejected upload must not leave an empty entry behind
+        self.assertEqual(self.client.get(f'{API}/entries/2026-11-06').status_code, 404)
+
+    def test_audio_upload_limit_and_type_checks(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        def m4a(name='voice.m4a', content_type='audio/mp4'):
+            return SimpleUploadedFile(name, b'\x00\x00\x00\x18ftypM4A fake-audio-bytes', content_type=content_type)
+
+        url = f'{API}/entries/2026-11-07/media'
+        first = self.client.post(url, {'kind': 'audio', 'file': m4a()}, format='multipart')
+        self.assertEqual(first.status_code, 201)
+        media = first.json()['data']['media']
+        self.assertEqual([m['kind'] for m in media], ['audio'])
+        self.assertTrue(media[0]['url'].endswith('.m4a'))
+        # audio never becomes the memory's cover photo
+        self.assertEqual(first.json()['data']['cover_url'], '')
+
+        # the free plan allows one voice memory per day
+        second = self.client.post(url, {'kind': 'audio', 'file': m4a('b.m4a')}, format='multipart')
+        self.assertEqual(second.status_code, 403)
+        self.assertIn('1 audio per day', second.json()['message'])
+
+        # a non-audio file is refused as audio, and leaves nothing behind
+        bad = self.client.post(f'{API}/entries/2026-11-08/media', {
+            'kind': 'audio', 'file': png('not-audio.png'),
+        }, format='multipart')
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.client.get(f'{API}/entries/2026-11-08').status_code, 404)
+
+        # deleting it frees the slot
+        self.client.delete(f"{API}/media/{media[0]['id']}")
+        again = self.client.post(url, {'kind': 'audio', 'file': m4a('c.m4a')}, format='multipart')
+        self.assertEqual(again.status_code, 201)
+
+    def test_paid_plan_allows_more_photos(self):
+        self.user.plan = Plan.YEARLY
+        self.user.save()
+        url = f'{API}/entries/2026-11-05/media'
+        for i in range(5):
+            self.assertEqual(self.client.post(url, {'kind': 'photo', 'file': png(f'{i}.png')}, format='multipart').status_code, 201)
+        self.assertEqual(self.client.post(url, {'kind': 'photo', 'file': png('x.png')}, format='multipart').status_code, 403)
+
+    def test_cannot_write_future_days(self):
+        with self.fake_today(dt.date(2026, 11, 10)):
+            res = self.client.put(f'{API}/entries/2026-11-11', {'note': 'x'}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_entries_by_month_and_media_delete(self):
+        self.client.put(f'{API}/entries/2026-10-30', {'note': 'Oct'}, format='json')
+        res = self.client.post(f'{API}/entries/2026-11-02/media', {'kind': 'photo', 'file': png()}, format='multipart')
+        media_id = res.json()['data']['media'][0]['id']
+        nov = self.client.get(f'{API}/entries', {'month': '2026-11'}).json()['data']
+        self.assertEqual([e['date'] for e in nov], ['2026-11-02'])
+        res = self.client.delete(f'{API}/media/{media_id}')
+        self.assertEqual(res.json()['data']['media'], [])
+
+    def test_favorites_and_inspirations(self):
+        self.client.post(f'{API}/favorites', {'date': '2026-11-03'}, format='json')
+        self.client.post(f'{API}/favorites', {'date': '2026-11-03'}, format='json')  # idempotent
+        favs = self.client.get(f'{API}/favorites').json()['data']
+        self.assertEqual(len(favs), 1)
+        self.assertTrue(favs[0]['is_favorite'])
+
+        with self.fake_today(dt.date(2026, 11, 4)):
+            pages = self.client.get(f'{API}/inspirations', {'month': '2026-11'}).json()['data']
+        self.assertEqual([p['date'] for p in pages], ['2026-11-04', '2026-11-03', '2026-11-02', '2026-11-01'])
+        self.assertTrue(pages[1]['is_favorite'])
+
+        self.client.delete(f'{API}/favorites/2026-11-03')
+        self.assertEqual(self.client.get(f'{API}/favorites').json()['data'], [])
+
+    def test_other_users_media_is_hidden(self):
+        res = self.client.post(f'{API}/entries/2026-11-02/media', {'kind': 'photo', 'file': png()}, format='multipart')
+        media_id = res.json()['data']['media'][0]['id']
+        other = User.objects.create_user('other@example.com', 'secret123')
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.delete(f'{API}/media/{media_id}').status_code, 404)

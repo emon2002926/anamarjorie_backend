@@ -1,0 +1,170 @@
+"""Mobile API — authentication and profile."""
+
+from django.contrib.auth import authenticate
+from django.db import transaction
+from rest_framework import serializers, status
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.exceptions import AuthenticationFailed, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import AllowAny
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from common.responses import created, ok
+
+from .emails import send_reset_code
+from .models import Child, PasswordResetCode, User
+from .serializers import (
+    ChangePasswordSerializer,
+    DeleteAccountSerializer,
+    ProfileSerializer,
+    RegisterSerializer,
+    ResetPasswordSerializer,
+    user_payload,
+)
+
+
+def _tokens(user):
+    refresh = RefreshToken.for_user(user)
+    return {'access': str(refresh.access_token), 'refresh': str(refresh)}
+
+
+def _auth_payload(user, request):
+    return {**_tokens(user), 'user': user_payload(user, request)}
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def register(request):
+    serializer = RegisterSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    with transaction.atomic():
+        user = serializer.save()
+    return created(_auth_payload(user, request), 'Account created.')
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def login(request):
+    email = str(request.data.get('email', '')).strip().lower()
+    password = str(request.data.get('password', ''))
+    if not email or not password:
+        raise ValidationError({'detail': 'Email and password are required.'})
+    user = authenticate(request, email=email, password=password)
+    if user is None:
+        raise AuthenticationFailed('Invalid email or password.')
+    if user.status == User.Status.INACTIVE:
+        raise AuthenticationFailed('This account is inactive. Please contact support.')
+    return ok(_auth_payload(user, request), 'Signed in.')
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def refresh_token(request):
+    try:
+        refresh = RefreshToken(str(request.data.get('refresh', '')))
+    except Exception as exc:  # TokenError
+        raise AuthenticationFailed('Session expired. Please sign in again.') from exc
+    return ok({'access': str(refresh.access_token)})
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def forgot_password(request):
+    email = str(request.data.get('email', '')).strip().lower()
+    if not email:
+        raise ValidationError({'detail': 'Email address is required.'})
+    # Always answer the same way so the endpoint can't be used to find accounts.
+    if User.objects.filter(email__iexact=email, is_active=True).exists():
+        row = PasswordResetCode.issue(email)
+        send_reset_code(email, row.code)
+    return ok(None, 'If an account exists for this email, a 5-digit code has been sent.')
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def verify_otp(request):
+    email = str(request.data.get('email', '')).strip()
+    code = str(request.data.get('code', '')).strip()
+    if len(code) != 5:
+        raise ValidationError({'detail': 'Please enter the 5-digit verification code.'})
+    token = PasswordResetCode.verify_code(email, code)
+    if not token:
+        raise ValidationError({'detail': 'Invalid or expired verification code.'})
+    return ok({'reset_token': token}, 'Code verified.')
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def reset_password(request):
+    serializer = ResetPasswordSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    if not PasswordResetCode.consume_token(data['email'], data['reset_token']):
+        raise ValidationError({'detail': 'Reset session expired. Please request a new code.'})
+    user = User.objects.filter(email__iexact=data['email']).first()
+    if user is None:
+        raise ValidationError({'detail': 'Reset session expired. Please request a new code.'})
+    user.set_password(data['password'])
+    user.save(update_fields=['password'])
+    return ok(None, 'Password updated. You can now sign in.')
+
+
+@api_view(['POST'])
+def change_password(request):
+    serializer = ChangePasswordSerializer(data=request.data, context={'user': request.user})
+    serializer.is_valid(raise_exception=True)
+    request.user.set_password(serializer.validated_data['new_password'])
+    request.user.save(update_fields=['password'])
+    return ok(None, 'Password changed successfully.')
+
+
+@api_view(['DELETE'])
+def delete_account(request):
+    serializer = DeleteAccountSerializer(data=request.data, context={'user': request.user})
+    serializer.is_valid(raise_exception=True)
+    request.user.delete()
+    return ok(None, 'Your account has been deleted.')
+
+
+@api_view(['GET', 'PATCH'])
+def me(request):
+    if request.method == 'PATCH':
+        serializer = ProfileSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return ok(user_payload(request.user, request), 'Profile updated successfully.')
+    return ok(user_payload(request.user, request))
+
+
+@api_view(['POST'])
+@parser_classes([MultiPartParser, FormParser])
+def upload_avatar(request):
+    image = request.FILES.get('image')
+    if image is None:
+        raise ValidationError({'detail': 'Please choose an image.'})
+    field = serializers.ImageField()
+    field.run_validation(image)
+    user = request.user
+    if user.avatar:
+        user.avatar.delete(save=False)
+    user.avatar = image
+    user.save(update_fields=['avatar'])
+    return ok(user_payload(user, request), 'Profile photo updated.')
+
+
+@api_view(['GET', 'PUT'])
+def children(request):
+    user = request.user
+    if request.method == 'PUT':
+        names = request.data.get('children')
+        if not isinstance(names, list):
+            raise ValidationError({'children': 'Send a list of names.'})
+        names = [str(n).strip()[:100] for n in names if str(n).strip()]
+        with transaction.atomic():
+            user.children.all().delete()
+            Child.objects.bulk_create(
+                Child(user=user, name=name, order=i) for i, name in enumerate(names)
+            )
+    data = [{'id': c.id, 'name': c.name} for c in user.children.all()]
+    message = 'Children saved.' if request.method == 'PUT' else ''
+    return ok(data, message, status=status.HTTP_200_OK)
