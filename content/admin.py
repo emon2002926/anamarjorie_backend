@@ -39,8 +39,12 @@ class RegionAdmin(admin.ModelAdmin):
 
 @admin.register(DailyQuote)
 class DailyQuoteAdmin(admin.ModelAdmin):
-    list_display = ['position', 'text']
+    list_display = ['position', 'text', 'banner']
     ordering = ['position']
+
+    @admin.display(description='Banner')
+    def banner(self, obj):
+        return thumb(obj.image)
 
 
 @admin.register(Page)

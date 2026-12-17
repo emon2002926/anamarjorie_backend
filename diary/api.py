@@ -93,7 +93,8 @@ def entries(request):
     limit = request.query_params.get('limit')
     if limit and limit.isdigit():
         qs = DiaryEntry.objects.filter(user=user).prefetch_related('media')[: int(limit)]
-    return ok([serialize_entry(request, e, resolver) for e in qs])
+    favorites = set(DayFavorite.objects.filter(user=user).values_list('date', flat=True))
+    return ok([serialize_entry(request, e, resolver, favorite_dates=favorites) for e in qs])
 
 
 @api_view(['GET', 'PUT'])

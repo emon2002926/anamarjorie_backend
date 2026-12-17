@@ -19,5 +19,9 @@ urlpatterns = [
     path('regions', api.regions),
     path('regions/<int:region_id>/photos', api.region_photos),
     path('regions/<int:region_id>/photos/<int:position>', api.region_photo),
-    path('settings/api-key', api.api_key),
+    path('inspirations', api.inspirations),
+    path('inspirations/<int:position>', api.inspiration),
+    path('inspirations/<int:position>/image', api.inspiration_image),
+    path('account', api.account),
+    path('account/password', api.account_password),
 ]

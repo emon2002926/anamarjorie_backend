@@ -4,14 +4,14 @@ from django.contrib.auth import authenticate
 from django.db import transaction
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
-from rest_framework.exceptions import AuthenticationFailed, ValidationError
+from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from common.responses import created, ok
 
-from .emails import send_reset_code
+from .emails import send_reset_code, send_signup_code
 from .models import Child, PasswordResetCode, User
 from .serializers import (
     ChangePasswordSerializer,
@@ -34,9 +34,32 @@ def _auth_payload(user, request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+def register_send_code(request):
+    """Step 1 of sign-up: email a 5-digit code to prove the address is theirs."""
+    email = str(request.data.get('email', '')).strip().lower()
+    try:
+        serializers.EmailField().run_validation(email)
+    except serializers.ValidationError:
+        raise ValidationError({'email': ['Enter a valid email address.']})
+    if User.objects.filter(email__iexact=email).exists():
+        raise ValidationError({'email': ['An account with this email already exists.']})
+    row = PasswordResetCode.issue(email)
+    send_signup_code(email, row.code)
+    return ok(None, 'A 5-digit verification code has been sent to your email.')
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
 def register(request):
+    """Step 2 of sign-up: create the account once the emailed code is correct."""
     serializer = RegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data['email']
+    code = str(request.data.get('code', '')).strip()
+    if len(code) != 5:
+        raise ValidationError({'code': ['Please enter the 5-digit verification code.']})
+    if not PasswordResetCode.consume_code(email, code):
+        raise ValidationError({'code': ['Invalid or expired verification code.']})
     with transaction.atomic():
         user = serializer.save()
     return created(_auth_payload(user, request), 'Account created.')
@@ -73,11 +96,11 @@ def forgot_password(request):
     email = str(request.data.get('email', '')).strip().lower()
     if not email:
         raise ValidationError({'detail': 'Email address is required.'})
-    # Always answer the same way so the endpoint can't be used to find accounts.
-    if User.objects.filter(email__iexact=email, is_active=True).exists():
-        row = PasswordResetCode.issue(email)
-        send_reset_code(email, row.code)
-    return ok(None, 'If an account exists for this email, a 5-digit code has been sent.')
+    if not User.objects.filter(email__iexact=email, is_active=True).exists():
+        raise NotFound('User does not exist.')
+    row = PasswordResetCode.issue(email)
+    send_reset_code(email, row.code)
+    return ok(None, 'A 5-digit code has been sent to your email.')
 
 
 @api_view(['POST'])

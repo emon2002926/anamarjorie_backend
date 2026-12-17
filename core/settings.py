@@ -147,3 +147,9 @@ ADMIN_REMEMBER_TOKEN_LIFETIME = timedelta(days=30)
 RESET_CODE_TTL_MINUTES = 15
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# In-app purchases (App Store Server API)
+APPLE_BUNDLE_ID = os.getenv('APPLE_BUNDLE_ID', '')
+APPLE_ISSUER_ID = os.getenv('APPLE_ISSUER_ID', '')
+APPLE_KEY_ID = os.getenv('APPLE_KEY_ID', '')
+APPLE_PRIVATE_KEY_PATH = os.getenv('APPLE_PRIVATE_KEY_PATH', '')

@@ -5,7 +5,7 @@ from django.core import mail
 from common.testing import MediaTestCase
 from content.models import Region
 
-from .models import User
+from .models import PasswordResetCode, User
 
 API = '/api/v1'
 
@@ -14,11 +14,33 @@ class AuthFlowTests(MediaTestCase):
     def setUp(self):
         self.region = Region.objects.create(name='Europe')
 
-    def register(self, email='mama@example.com'):
+    def register(self, email='mama@example.com', code=None):
+        if code is None:
+            self.client.post(f'{API}/auth/register/send-code', {'email': email}, format='json')
+            code = PasswordResetCode.objects.filter(email=email.lower()).first().code
         return self.client.post(f'{API}/auth/register', {
             'full_name': 'Ana Mama', 'email': email, 'password': 'secret123',
-            'region': self.region.id, 'children': ['Lucía', ' ', 'Mateo'],
+            'region': self.region.id, 'children': ['Lucía', ' ', 'Mateo'], 'code': code,
         }, format='json')
+
+    def test_register_needs_the_emailed_code(self):
+        res = self.client.post(f'{API}/auth/register/send-code', {'email': 'new@example.com'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertRegex(mail.outbox[0].body, r'\b\d{5}\b')
+        self.assertEqual(self.register('new@example.com', code='00000').status_code, 400)
+        self.assertFalse(User.objects.filter(email='new@example.com').exists())
+        code = PasswordResetCode.objects.get(email='new@example.com').code
+        self.assertEqual(self.register('new@example.com', code=code).status_code, 201)
+        # a used code cannot be replayed
+        self.assertEqual(self.register('other@example.com', code=code).status_code, 400)
+
+    def test_send_code_rejects_taken_or_bad_email(self):
+        self.register()
+        taken = self.client.post(f'{API}/auth/register/send-code', {'email': 'mama@example.com'}, format='json')
+        self.assertEqual(taken.status_code, 400)
+        bad = self.client.post(f'{API}/auth/register/send-code', {'email': 'nope'}, format='json')
+        self.assertEqual(bad.status_code, 400)
 
     def test_register_returns_tokens_and_user(self):
         res = self.register()
@@ -59,6 +81,7 @@ class AuthFlowTests(MediaTestCase):
 
     def test_forgot_verify_reset(self):
         self.register()
+        mail.outbox.clear()
         self.client.post(f'{API}/auth/forgot-password', {'email': 'mama@example.com'}, format='json')
         self.assertEqual(len(mail.outbox), 1)
         code = re.search(r'\b(\d{5})\b', mail.outbox[0].body).group(1)
@@ -79,9 +102,10 @@ class AuthFlowTests(MediaTestCase):
         }, format='json')
         self.assertEqual(again.status_code, 400)
 
-    def test_forgot_password_unknown_email_does_not_leak(self):
+    def test_forgot_password_unknown_email_says_user_missing(self):
         res = self.client.post(f'{API}/auth/forgot-password', {'email': 'nobody@example.com'}, format='json')
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 404)
+        self.assertIn('does not exist', str(res.json()))
         self.assertEqual(len(mail.outbox), 0)
 
     def test_profile_children_password_delete(self):

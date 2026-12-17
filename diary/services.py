@@ -29,7 +29,10 @@ class DayResolver:
     def __init__(self, user, request=None):
         self.user = user
         self.request = request
-        self._quotes = list(DailyQuote.objects.values_list('text', flat=True))
+        rows = list(DailyQuote.objects.all())
+        self._quotes = [(q.position, q.text) for q in rows if q.text.strip()]
+        self._quote_by_day = dict(self._quotes)
+        self._banner_by_day = {q.position: q.image for q in rows if q.image}
         self._own = []
         if user.is_paid:
             self._own = list(UserBackground.objects.filter(user=user))
@@ -43,7 +46,18 @@ class DayResolver:
         return self._region_photos[region_id]
 
     def quote(self, date):
-        return _pick(self._quotes, date.day) or ''
+        # Day N shows the message saved for day N; days without one wrap over the rest.
+        if date.day in self._quote_by_day:
+            return self._quote_by_day[date.day]
+        picked = _pick(self._quotes, date.day)
+        return picked[1] if picked else ''
+
+    def banner_url(self, date, region_id=None):
+        """Home banner image: the one set for this day, else the day's background."""
+        image = self._banner_by_day.get(date.day)
+        if image:
+            return file_url(self.request, image)
+        return self.background_url(date, region_id)
 
     def background_url(self, date, region_id=None):
         own = _pick(self._own, date.day)
@@ -62,8 +76,12 @@ def serialize_media(request, media):
     }
 
 
-def serialize_entry(request, entry, resolver=None):
+def serialize_entry(request, entry, resolver=None, favorite_dates=None):
     resolver = resolver or DayResolver(entry.user, request)
+    if favorite_dates is None:
+        is_favorite = DayFavorite.objects.filter(user=entry.user, date=entry.date).exists()
+    else:
+        is_favorite = entry.date in favorite_dates
     media = list(entry.media.all())
     cover = next((m for m in media if m.kind == 'photo'), None)
     return {
@@ -73,6 +91,7 @@ def serialize_entry(request, entry, resolver=None):
         'cover_url': file_url(request, cover.file) if cover else '',
         'background_url': resolver.background_url(entry.date, entry.region_id),
         'media': [serialize_media(request, m) for m in media],
+        'is_favorite': is_favorite,
         'updated_at': entry.updated_at.isoformat(),
     }
 
@@ -93,6 +112,7 @@ def day_content(user, date, request=None, resolver=None, favorite_dates=None, en
         'date': date.isoformat(),
         'quote': resolver.quote(date),
         'background_url': resolver.background_url(date, entry.region_id if entry else None),
+        'banner_url': resolver.banner_url(date, entry.region_id if entry else None),
         'is_favorite': is_favorite,
         'entry': serialize_entry(request, entry, resolver) if entry else None,
     }

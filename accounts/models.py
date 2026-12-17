@@ -146,6 +146,16 @@ class PasswordResetCode(models.Model):
         return row.reset_token
 
     @classmethod
+    def consume_code(cls, email, code):
+        """Check a 5-digit code and use it up (sign-up verification)."""
+        row = cls.objects.filter(email=email.lower(), code=str(code).strip(), used=False).first()
+        if not row or row.expires_at < timezone.now():
+            return False
+        row.used = True
+        row.save(update_fields=['used'])
+        return True
+
+    @classmethod
     def consume_token(cls, email, token):
         row = cls.objects.filter(
             email=email.lower(), reset_token=str(token), used=False

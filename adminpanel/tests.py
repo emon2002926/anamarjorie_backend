@@ -14,6 +14,44 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 API = '/api/admin'
 
 
+class InspirationAdminTests(APITestCase):
+    def setUp(self):
+        User.objects.create_superuser('boss@example.com', 'secret123', full_name='Boss')
+        res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret123'}, format='json')
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['token']}")
+
+    def test_edit_and_delete_message(self):
+        self.assertEqual(self.client.put(f'{API}/inspirations/3', {'text': ' Hello '}, format='json').status_code, 200)
+        self.assertEqual(self.client.put(f'{API}/inspirations/3', {'text': 'Changed'}, format='json').status_code, 200)
+        quotes = self.client.get(f'{API}/inspirations').json()['quotes']
+        self.assertEqual(quotes, [{'position': 3, 'text': 'Changed', 'image_url': ''}])
+        self.assertEqual(self.client.put(f'{API}/inspirations/3', {'text': ' '}, format='json').status_code, 400)
+        self.assertEqual(self.client.put(f'{API}/inspirations/40', {'text': 'x'}, format='json').status_code, 400)
+        self.assertEqual(self.client.delete(f'{API}/inspirations/3').status_code, 200)
+        self.assertEqual(self.client.delete(f'{API}/inspirations/3').status_code, 404)
+
+
+class BannerImageTests(MediaTestCase):
+    def setUp(self):
+        User.objects.create_superuser('boss@example.com', 'secret123', full_name='Boss')
+        res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret123'}, format='json')
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['token']}")
+
+    def test_banner_image_upload_replace_remove(self):
+        url = f'{API}/inspirations/5'
+        res = self.client.put(url, {'image': png()}, format='multipart')
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()['quote']['image_url'])
+        res = self.client.put(url, {'text': 'Hi'}, format='multipart')
+        self.assertEqual(res.json()['quote']['text'], 'Hi')
+        self.assertTrue(res.json()['quote']['image_url'])
+        bad = self.client.put(url, {'image': SimpleUploadedFile('a.png', b'nope', 'image/png')}, format='multipart')
+        self.assertEqual(bad.status_code, 400)
+        res = self.client.delete(f'{url}/image')
+        self.assertEqual(res.json()['quote']['image_url'], '')
+        self.assertEqual(self.client.delete(f'{url}/image').status_code, 404)
+
+
 class AdminApiTests(APITestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('boss@example.com', 'secret123', full_name='Boss')
@@ -106,10 +144,38 @@ class AdminApiTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(self.login(password='brandnew').status_code, 200)
 
-    def test_settings_api_key(self):
+    def test_account_profile_and_password(self):
         self.login()
-        self.client.put(f'{API}/settings/api-key', {'apiKey': ' abc '}, format='json')
-        self.assertEqual(self.client.get(f'{API}/settings/api-key').json()['apiKey'], 'abc')
+        res = self.client.put(f'{API}/account', {
+            'name': 'Boss Two', 'email': 'Boss2@Example.com', 'phone': '+8801700000000',
+        }, format='multipart')
+        self.assertEqual(res.status_code, 200)
+        admin = res.json()['admin']
+        self.assertEqual((admin['name'], admin['email'], admin['phone']),
+                         ('Boss Two', 'boss2@example.com', '+8801700000000'))
+        self.assertEqual(self.client.get(f'{API}/auth/me').json()['admin']['phone'], '+8801700000000')
+
+        clash = self.client.put(f'{API}/account', {'name': 'X', 'email': 'ana@example.com'}, format='multipart')
+        self.assertEqual(clash.status_code, 409)
+        self.assertEqual(self.client.put(f'{API}/account', {'name': '', 'email': 'a@b.co'},
+                                         format='multipart').status_code, 400)
+
+        wrong = self.client.post(f'{API}/account/password',
+                                 {'currentPassword': 'nope', 'newPassword': 'abcdef'}, format='json')
+        self.assertEqual(wrong.status_code, 400)
+        short = self.client.post(f'{API}/account/password',
+                                 {'currentPassword': 'secret123', 'newPassword': 'abc'}, format='json')
+        self.assertEqual(short.status_code, 400)
+        ok = self.client.post(f'{API}/account/password',
+                              {'currentPassword': 'secret123', 'newPassword': 'brandnew1'}, format='json')
+        self.assertEqual(ok.status_code, 200)
+        self.client.credentials()
+        self.assertEqual(self.login('boss2@example.com', 'brandnew1').status_code, 200)
+
+    def test_account_requires_admin(self):
+        self.client.force_authenticate(self.u1)
+        self.assertEqual(self.client.put(f'{API}/account', {'name': 'x', 'email': 'x@y.z'}).status_code, 403)
+
 
 
 class RegionPhotoApiTests(MediaTestCase):

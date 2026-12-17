@@ -14,7 +14,7 @@ from rest_framework import status
 from rest_framework import serializers
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import AccessToken
@@ -22,10 +22,9 @@ from rest_framework_simplejwt.tokens import AccessToken
 from accounts.emails import send_reset_code
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
-from content.models import Region, RegionPhoto
+from content.models import DailyQuote, Region, RegionPhoto
 from diary.services import file_url
 
-from .models import AppSetting
 
 
 class IsPanelAdmin(BasePermission):
@@ -70,6 +69,7 @@ def admin_row(user, request=None):
         'sl_no': user.sl_no,
         'name': user.full_name or user.email,
         'email': user.email,
+        'phone': user.phone or '',
         'role': user.admin_role or 'Admin',
         'avatar_url': file_url(request, user.avatar),
         'created_at': timezone.localtime(user.date_joined).strftime('%Y-%m-%d %H:%M:%S'),
@@ -346,19 +346,58 @@ def administrator_detail(request, admin_id):
     return Response({'administrator': admin_row(admin, request)})
 
 
-# ── settings ─────────────────────────────────────────────────────────────────
+# ── account (the signed-in admin's own settings) ─────────────────────────────
 
-@admin_api(['GET', 'PUT'])
-def api_key(request):
-    if request.method == 'PUT':
-        value = str(request.data.get('apiKey') or '').strip()
-        AppSetting.objects.update_or_create(key='api_key', defaults={'value': value})
-        return Response({'ok': True, 'apiKey': value})
-    row = AppSetting.objects.filter(key='api_key').first()
-    return Response({
-        'apiKey': row.value if row else '',
-        'updatedAt': row.updated_at.isoformat() if row else None,
-    })
+@admin_api(['PUT'])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def account(request):
+    user = request.user
+    name = str(request.data.get('name', '')).strip()
+    email = str(request.data.get('email', '')).strip().lower()
+    phone = str(request.data.get('phone', '')).strip()
+    if not name or not email:
+        raise ValidationError('Name and email are required.')
+    if len(phone) > 30:
+        raise ValidationError('Phone number is too long.')
+    if User.objects.filter(email__iexact=email).exclude(id=user.id).exists():
+        return Response(
+            {'error': 'Another account already uses this email.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    image = request.FILES.get('image')
+    if image is not None:
+        if image.size > 5 * 1024 * 1024:
+            raise ValidationError('The image must be smaller than 5 MB.')
+        try:
+            serializers.ImageField().run_validation(image)
+        except (serializers.ValidationError, DjangoValidationError):
+            raise ValidationError('This file is not a valid image (use PNG, JPG or WEBP).')
+        if user.avatar:
+            user.avatar.delete(save=False)
+        user.avatar = image
+
+    user.full_name = name
+    user.email = email
+    user.phone = phone
+    user.save()
+    return Response({'admin': admin_row(user, request)})
+
+
+@admin_api(['POST'])
+def account_password(request):
+    user = request.user
+    current = str(request.data.get('currentPassword') or '')
+    new = str(request.data.get('newPassword') or '')
+    if not user.check_password(current):
+        raise ValidationError('Your current password is incorrect.')
+    if len(new) < 6:
+        raise ValidationError('New password must be at least 6 characters.')
+    if new == current:
+        raise ValidationError('Choose a password different from your current one.')
+    user.set_password(new)
+    user.save(update_fields=['password'])
+    return Response({'ok': True})
 
 
 # ── daily backgrounds (region photos) ────────────────────────────────────────
@@ -380,7 +419,8 @@ def _photo_row(request, photo):
 @admin_api(['GET'])
 def regions(request):
     return Response({'regions': [
-        {'id': r.id, 'name': r.name, 'photo_count': r.photos.count()}
+        {'id': r.id, 'name': r.name, 'photo_count': r.photos.count(),
+         'image_url': file_url(request, r.cover_image)}
         for r in Region.objects.order_by('order', 'id')
     ]})
 
@@ -427,3 +467,88 @@ def region_photo(request, region_id, position):
     photo.image = upload
     photo.save()
     return Response({'photo': _photo_row(request, photo)}, status=status.HTTP_200_OK)
+
+
+# ── home banner (daily inspiration): message + optional image per day ──────
+
+MAX_QUOTE_LENGTH = 300
+
+
+def _quote_row(request, quote):
+    return {'position': quote.position, 'text': quote.text, 'image_url': file_url(request, quote.image)}
+
+
+def _check_image(upload):
+    if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+        raise ValidationError(f'Images must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.')
+    try:
+        serializers.ImageField().run_validation(upload)
+    except (serializers.ValidationError, DjangoValidationError):
+        raise ValidationError('This file is not a valid image (use PNG, JPG or WEBP).')
+
+
+def _check_day(position):
+    if not 1 <= position <= MAX_PHOTO_POSITION:
+        raise ValidationError(f'Day must be between 1 and {MAX_PHOTO_POSITION}.')
+
+
+@admin_api(['GET'])
+def inspirations(request):
+    return Response({
+        'slots': MAX_PHOTO_POSITION,
+        'quotes': [_quote_row(request, q) for q in DailyQuote.objects.order_by('position')],
+    })
+
+
+@admin_api(['PUT', 'DELETE'])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def inspiration(request, position):
+    """PUT saves the message and/or banner image of a day; DELETE removes the whole day."""
+    _check_day(position)
+    quote = DailyQuote.objects.filter(position=position).first()
+
+    if request.method == 'DELETE':
+        if quote is None:
+            raise NotFound('There is nothing saved for this day.')
+        quote.image.delete(save=False)
+        quote.delete()
+        return Response({'ok': True})
+
+    upload = request.FILES.get('image')
+    has_text = 'text' in request.data
+    text = str(request.data.get('text') or '').strip()
+    if upload is None and not has_text:
+        raise ValidationError('Please write a message or choose an image.')
+    if len(text) > MAX_QUOTE_LENGTH:
+        raise ValidationError(f'Messages can be at most {MAX_QUOTE_LENGTH} characters.')
+    if upload is not None:
+        _check_image(upload)
+    if has_text and not text and upload is None and not (quote and quote.image):
+        raise ValidationError('Please write a message.')
+
+    if quote is None:
+        quote = DailyQuote(position=position)
+    if has_text:
+        quote.text = text
+    if upload is not None:
+        if quote.image:
+            quote.image.delete(save=False)
+        quote.image = upload
+    quote.save()
+    return Response({'quote': _quote_row(request, quote)})
+
+
+@admin_api(['DELETE'])
+def inspiration_image(request, position):
+    """Remove only the banner image (the day falls back to its background)."""
+    _check_day(position)
+    quote = DailyQuote.objects.filter(position=position).first()
+    if quote is None or not quote.image:
+        raise NotFound('There is no banner image for this day.')
+    quote.image.delete(save=False)
+    quote.image = ''
+    if quote.text.strip():
+        quote.save()
+        return Response({'quote': _quote_row(request, quote)})
+    quote.delete()
+    return Response({'quote': None})

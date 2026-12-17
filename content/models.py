@@ -40,10 +40,12 @@ class RegionPhoto(models.Model):
 
 
 class DailyQuote(models.Model):
-    """The daily banner sentence. Day N of every month shows quote N (wrapping)."""
+    """The home-banner content of one day: the sentence and an optional banner image.
+    Day N of every month shows quote N; without a banner image the day's background is used."""
 
     position = models.PositiveIntegerField(unique=True, help_text='1 = first day of the month')
-    text = models.TextField()
+    text = models.TextField(blank=True)
+    image = models.ImageField(upload_to='banners/', blank=True, help_text='Optional banner image for the home screen.')
 
     class Meta:
         ordering = ['position']
