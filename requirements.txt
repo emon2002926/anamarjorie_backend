@@ -8,3 +8,6 @@ PyJWT==2.15.1
 python-dotenv==1.2.4
 sqlparse==0.6.1
 cryptography==51.0.1
+
+gunicorn==23.0.0
+whitenoise==6.9.0
