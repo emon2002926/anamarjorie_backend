@@ -20,7 +20,7 @@ REGIONS = [
     ('Asia', 'asia.png'),
     ('Africa', 'africa.png'),
     ('America', 'america.png'),
-    ('South America', 'america.png'),
+    ('Serenity', 'america.png'),
 ]
 # Placeholder daily photo: the app's diary-page design (photo + lined paper +
 # PHOTO/VIDEO/AUDIO/NOTE toolbar). The client's 30 photos per region replace it.
