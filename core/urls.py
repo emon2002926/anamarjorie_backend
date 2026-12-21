@@ -15,6 +15,9 @@ urlpatterns = [
 
 def serve_media(request, path):
     response = serve(request, path, document_root=settings.MEDIA_ROOT)
+    # The slim production container has no system MIME mapping for WebP.
+    if path.startswith('optimized/') and path.endswith('.webp'):
+        response['Content-Type'] = 'image/webp'
     # Versioned image URLs can be reused by this device, never shared proxies.
     if path.startswith('optimized/') or 'v' in request.GET:
         response['Cache-Control'] = 'private, max-age=604800, immutable'

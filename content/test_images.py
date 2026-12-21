@@ -36,6 +36,7 @@ class ImageTests(MediaTestCase):
             url = fields[f'image_{key}_url']
             self.assertTrue(url.endswith('.webp'))
             response = self.client.get(url)
+            self.assertEqual(response['Content-Type'], 'image/webp')
             self.assertIn('private', response['Cache-Control'])
             with Image.open(BytesIO(b''.join(response.streaming_content))) as image:
                 self.assertEqual(image.format, 'WEBP')
