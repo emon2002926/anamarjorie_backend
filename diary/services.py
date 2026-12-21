@@ -60,8 +60,9 @@ class DayResolver:
         picked = _pick(self._quotes, date.day)
         return picked[1] if picked else ''
 
-    def banner(self, date, fallback):
-        return self._banner_by_day.get(date.day) or fallback
+    def banner(self, date):
+        """The custom banner image of the day, or None (the app then shows its own default)."""
+        return self._banner_by_day.get(date.day)
 
     def background(self, date, region_id=None):
         own = _pick(self._own, date.day)
@@ -116,7 +117,7 @@ def day_content(user, date, request=None, resolver=None, favorite_dates=None, en
     else:
         is_favorite = date in favorite_dates
     background = resolver.background(date, entry.region_id if entry else None)
-    banner = resolver.banner(date, background)
+    banner = resolver.banner(date)
     return {
         'date': date.isoformat(),
         'quote': resolver.quote(date),

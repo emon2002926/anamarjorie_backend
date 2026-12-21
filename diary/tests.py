@@ -46,6 +46,11 @@ class DiaryTests(MediaTestCase):
         self.assertIn('hola.png', day['banner_url'])
         self.assertEqual(self.client.get(url).json()['data']['quote'], 'Quote 3')
 
+    def test_banner_is_empty_without_a_custom_image(self):
+        day = self.client.get(f'{API}/days/2026-11-03').json()['data']
+        self.assertTrue(day['background_url'])
+        self.assertFalse(day['banner_url'])
+
     def test_spanish_backgrounds_with_english_fallback(self):
         url = f'{API}/days/2026-11-03'
         es = {'HTTP_ACCEPT_LANGUAGE': 'es-MX,es;q=0.9'}
