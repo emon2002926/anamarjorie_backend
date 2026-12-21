@@ -7,7 +7,8 @@ import datetime as dt
 
 from common.images import image_fields
 
-from content.models import DailyQuote, RegionPhoto
+from content.language import request_language
+from content.models import DEFAULT_LANGUAGE, DailyQuote, RegionPhoto
 
 from .models import DayFavorite, DiaryEntry, UserBackground
 
@@ -31,6 +32,7 @@ class DayResolver:
     def __init__(self, user, request=None):
         self.user = user
         self.request = request
+        self.language = request_language(request)
         rows = list(DailyQuote.objects.all())
         self._quotes = [(q.position, q.text) for q in rows if q.text.strip()]
         self._quote_by_day = dict(self._quotes)
@@ -41,10 +43,12 @@ class DayResolver:
         self._region_photos = {}
 
     def _photos_for(self, region_id):
+        """The region's photos by position, in the app language (English if it has none)."""
         if region_id not in self._region_photos:
-            self._region_photos[region_id] = list(
-                RegionPhoto.objects.filter(region_id=region_id) if region_id else []
-            )
+            photos = list(RegionPhoto.objects.filter(region_id=region_id)) if region_id else []
+            mine = [p for p in photos if p.language == self.language]
+            fallback = [p for p in photos if p.language == DEFAULT_LANGUAGE]
+            self._region_photos[region_id] = mine or fallback
         return self._region_photos[region_id]
 
     def quote(self, date):
@@ -62,7 +66,9 @@ class DayResolver:
         if own is not None:
             return own.image
         region_id = region_id or self.user.region_id
-        photo = _pick(self._photos_for(region_id), date.day)
+        photos = self._photos_for(region_id)
+        # Day N shows the photo set for day N; days without one wrap over the rest.
+        photo = next((p for p in photos if p.position == date.day), None) or _pick(photos, date.day)
         return photo.image if photo else None
 
 

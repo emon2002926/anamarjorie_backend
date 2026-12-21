@@ -22,6 +22,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from accounts.emails import send_reset_code
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
+from content.language import normalize_language
 from content.models import DailyQuote, Region, RegionPhoto
 from common.images import image_fields
 
@@ -412,6 +413,10 @@ def _get_region(region_id):
     return region
 
 
+def _language(request):
+    return normalize_language(request.query_params.get('language'))
+
+
 def _photo_row(request, photo):
     return {'id': photo.id, 'position': photo.position, **image_fields(request, photo.image, 'image')}
 
@@ -419,7 +424,7 @@ def _photo_row(request, photo):
 @admin_api(['GET'])
 def regions(request):
     return Response({'regions': [
-        {'id': r.id, 'name': r.name, 'photo_count': r.photos.count(),
+        {'id': r.id, 'name': r.name, 'photo_count': r.photos.filter(language=_language(request)).count(),
          **image_fields(request, r.cover_image, 'image')}
         for r in Region.objects.order_by('order', 'id')
     ]})
@@ -428,10 +433,12 @@ def regions(request):
 @admin_api(['GET'])
 def region_photos(request, region_id):
     region = _get_region(region_id)
+    language = _language(request)
     return Response({
         'region': {'id': region.id, 'name': region.name},
+        'language': language,
         'slots': MAX_PHOTO_POSITION,
-        'photos': [_photo_row(request, p) for p in region.photos.order_by('position')],
+        'photos': [_photo_row(request, p) for p in region.photos.filter(language=language).order_by('position')],
     })
 
 
@@ -441,7 +448,8 @@ def region_photo(request, region_id, position):
     region = _get_region(region_id)
     if not 1 <= position <= MAX_PHOTO_POSITION:
         raise ValidationError(f'Day must be between 1 and {MAX_PHOTO_POSITION}.')
-    photo = region.photos.filter(position=position).first()
+    language = _language(request)
+    photo = region.photos.filter(language=language, position=position).first()
 
     if request.method == 'DELETE':
         if photo is None:
@@ -461,7 +469,7 @@ def region_photo(request, region_id, position):
         raise ValidationError('This file is not a valid image (use PNG, JPG or WEBP).')
 
     if photo is None:
-        photo = RegionPhoto(region=region, position=position)
+        photo = RegionPhoto(region=region, language=language, position=position)
     else:
         photo.image.delete(save=False)
     photo.image = upload

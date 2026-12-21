@@ -13,7 +13,7 @@ def thumb(image):
 class RegionPhotoInline(admin.TabularInline):
     model = RegionPhoto
     extra = 1
-    fields = ['position', 'image', 'preview']
+    fields = ['language', 'position', 'image', 'preview']
     readonly_fields = ['preview']
 
     @admin.display(description='Preview')

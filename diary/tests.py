@@ -36,6 +36,17 @@ class DiaryTests(MediaTestCase):
         self.assertEqual(day31['quote'], 'Quote 1')
         self.assertIn('eu1', day31['background_url'])
 
+    def test_spanish_backgrounds_with_english_fallback(self):
+        url = f'{API}/days/2026-11-03'
+        es = {'HTTP_ACCEPT_LANGUAGE': 'es-MX,es;q=0.9'}
+        # No Spanish photos yet → English ones are used.
+        self.assertIn('eu3', self.client.get(url, **es).json()['data']['background_url'])
+        RegionPhoto.objects.create(region=self.europe, language='es', position=3, image=png('es3.png'))
+        self.assertIn('es3', self.client.get(url, **es).json()['data']['background_url'])
+        # Other languages and the default stay on the English photo.
+        self.assertIn('eu3', self.client.get(url).json()['data']['background_url'])
+        self.assertIn('eu3', self.client.get(url, HTTP_ACCEPT_LANGUAGE='fr').json()['data']['background_url'])
+
     def test_entry_keeps_region_after_region_change(self):
         self.client.put(f'{API}/entries/2026-11-05', {'note': 'Hola'}, format='json')
         self.user.region = self.asia

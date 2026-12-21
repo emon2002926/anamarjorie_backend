@@ -205,6 +205,21 @@ class RegionPhotoApiTests(MediaTestCase):
         self.assertEqual(self.client.delete(url).status_code, 200)
         self.assertEqual(self.client.delete(url).status_code, 404)
 
+    def test_backgrounds_are_separate_per_language(self):
+        self.client.force_authenticate(self.admin)
+        base = f'{API}/regions/{self.region.id}/photos'
+        self.client.put(f'{base}/2', {'image': png()}, format='multipart')
+        self.client.put(f'{base}/2?language=es', {'image': png('es.png')}, format='multipart')
+        self.client.put(f'{base}/3?language=es', {'image': png('es3.png')}, format='multipart')
+        en = self.client.get(base).json()
+        es = self.client.get(f'{base}?language=es').json()
+        self.assertEqual((en['language'], [p['position'] for p in en['photos']]), ('en', [2]))
+        self.assertEqual((es['language'], [p['position'] for p in es['photos']]), ('es', [2, 3]))
+        self.assertEqual(self.client.get(f'{API}/regions?language=es').json()['regions'][0]['photo_count'], 2)
+        self.assertEqual(self.client.get(f'{API}/regions').json()['regions'][0]['photo_count'], 1)
+        self.assertEqual(self.client.delete(f'{base}/2?language=es').status_code, 200)
+        self.assertEqual(len(self.client.get(base).json()['photos']), 1)  # English untouched
+
     def test_rejects_bad_day_and_non_image(self):
         self.client.force_authenticate(self.admin)
         base = f'{API}/regions/{self.region.id}/photos'

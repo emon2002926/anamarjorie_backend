@@ -23,20 +23,26 @@ class Region(models.Model):
         super().save(*args, **kwargs)
 
 
+LANGUAGES = [('en', 'English'), ('es', 'Español')]
+DEFAULT_LANGUAGE = 'en'
+
+
 class RegionPhoto(models.Model):
-    """One of the ~30 daily backgrounds of a region. Day N of every month shows
-    photo at position N (wrapping if there are fewer photos than days)."""
+    """One of the ~30 daily backgrounds of a region, per app language. Day N of
+    every month shows the photo at position N (wrapping if there are fewer photos
+    than days). A language with no photos falls back to English."""
 
     region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='photos')
+    language = models.CharField(max_length=5, choices=LANGUAGES, default=DEFAULT_LANGUAGE)
     position = models.PositiveIntegerField(help_text='1 = first day of the month')
     image = models.ImageField(upload_to='regions/photos/')
 
     class Meta:
-        ordering = ['region', 'position', 'id']
-        unique_together = [('region', 'position')]
+        ordering = ['region', 'language', 'position', 'id']
+        unique_together = [('region', 'language', 'position')]
 
     def __str__(self):
-        return f'{self.region} · day {self.position}'
+        return f'{self.region} · {self.language} · day {self.position}'
 
 
 class DailyQuote(models.Model):
