@@ -23,7 +23,7 @@ from accounts.emails import send_reset_code
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
 from content.models import DailyQuote, Region, RegionPhoto
-from diary.services import file_url
+from common.images import image_fields
 
 
 
@@ -71,7 +71,7 @@ def admin_row(user, request=None):
         'email': user.email,
         'phone': user.phone or '',
         'role': user.admin_role or 'Admin',
-        'avatar_url': file_url(request, user.avatar),
+        **image_fields(request, user.avatar, 'avatar'),
         'created_at': timezone.localtime(user.date_joined).strftime('%Y-%m-%d %H:%M:%S'),
     }
 
@@ -413,14 +413,14 @@ def _get_region(region_id):
 
 
 def _photo_row(request, photo):
-    return {'id': photo.id, 'position': photo.position, 'image_url': file_url(request, photo.image)}
+    return {'id': photo.id, 'position': photo.position, **image_fields(request, photo.image, 'image')}
 
 
 @admin_api(['GET'])
 def regions(request):
     return Response({'regions': [
         {'id': r.id, 'name': r.name, 'photo_count': r.photos.count(),
-         'image_url': file_url(request, r.cover_image)}
+         **image_fields(request, r.cover_image, 'image')}
         for r in Region.objects.order_by('order', 'id')
     ]})
 
@@ -475,7 +475,7 @@ MAX_QUOTE_LENGTH = 300
 
 
 def _quote_row(request, quote):
-    return {'position': quote.position, 'text': quote.text, 'image_url': file_url(request, quote.image)}
+    return {'position': quote.position, 'text': quote.text, **image_fields(request, quote.image, 'image')}
 
 
 def _check_image(upload):

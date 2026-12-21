@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from billing.plans import plan_for
 from content.models import Region
-from diary.services import file_url
+from common.images import image_fields
 
 from .models import Child, User
 
@@ -15,7 +15,7 @@ def user_payload(user, request):
         'full_name': user.full_name,
         'email': user.email,
         'address': user.address,
-        'avatar_url': file_url(request, user.avatar),
+        **image_fields(request, user.avatar, 'avatar'),
         'region': {'id': region.id, 'name': region.name} if region else None,
         'notifications_enabled': user.notifications_enabled,
         'plan': plan_for(user),

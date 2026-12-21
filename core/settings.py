@@ -157,3 +157,6 @@ APPLE_BUNDLE_ID = os.getenv('APPLE_BUNDLE_ID', '')
 APPLE_ISSUER_ID = os.getenv('APPLE_ISSUER_ID', '')
 APPLE_KEY_ID = os.getenv('APPLE_KEY_ID', '')
 APPLE_PRIVATE_KEY_PATH = os.getenv('APPLE_PRIVATE_KEY_PATH', '')
+
+# Disable to revert clients to the original URLs without changing stored media.
+OPTIMIZED_IMAGES = env_bool('OPTIMIZED_IMAGES', True)

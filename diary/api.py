@@ -11,10 +11,11 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.parsers import FormParser, MultiPartParser
 
 from billing.plans import media_limit, plan_for
+from common.images import image_fields
 from common.responses import created, ok
 
 from .models import DayFavorite, DiaryEntry, EntryMedia, UserBackground
-from .services import DayResolver, day_content, file_url, month_bounds, serialize_entry
+from .services import DayResolver, day_content, month_bounds, serialize_entry
 
 MEDIA_TYPES = {
     EntryMedia.Kind.PHOTO: ('image/',),
@@ -209,7 +210,7 @@ def _require_own_backgrounds(user):
 
 def _background_list(request, user):
     return [
-        {'id': b.id, 'position': b.position, 'image_url': file_url(request, b.image)}
+        {'id': b.id, 'position': b.position, **image_fields(request, b.image, 'image')}
         for b in UserBackground.objects.filter(user=user)
     ]
 

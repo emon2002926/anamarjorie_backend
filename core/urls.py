@@ -13,7 +13,17 @@ urlpatterns = [
     path('api/admin/', include('adminpanel.urls')),
 ]
 
+def serve_media(request, path):
+    response = serve(request, path, document_root=settings.MEDIA_ROOT)
+    # Versioned image URLs can be reused by this device, never shared proxies.
+    if path.startswith('optimized/') or 'v' in request.GET:
+        response['Cache-Control'] = 'private, max-age=604800, immutable'
+    else:
+        response['Cache-Control'] = 'private, no-cache'
+    return response
+
+
 # Serve uploaded media (Coolify/Docker has no separate web server in front).
 urlpatterns += [
-    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+    re_path(r'^media/(?P<path>.*)$', serve_media),
 ]

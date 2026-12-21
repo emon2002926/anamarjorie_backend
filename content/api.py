@@ -6,7 +6,7 @@ from rest_framework.permissions import AllowAny
 
 from billing.plans import PLANS
 from common.responses import ok
-from diary.services import file_url
+from common.images import image_fields
 
 from .models import Faq, Page, Region
 
@@ -15,7 +15,7 @@ from .models import Faq, Page, Region
 @permission_classes([AllowAny])
 def regions(request):
     data = [
-        {'id': r.id, 'name': r.name, 'slug': r.slug, 'image_url': file_url(request, r.cover_image)}
+        {'id': r.id, 'name': r.name, 'slug': r.slug, **image_fields(request, r.cover_image, 'image')}
         for r in Region.objects.filter(is_active=True)
     ]
     return ok(data)

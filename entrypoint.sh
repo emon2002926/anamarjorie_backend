@@ -14,4 +14,9 @@ fi
 
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput
+# Process existing uploads sequentially without delaying web server startup.
+# Each completed source version is skipped on subsequent deploys.
+if [ "${OPTIMIZED_IMAGES:-true}" = "true" ]; then
+    python manage.py optimize_images &
+fi
 exec "$@"
