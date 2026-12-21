@@ -1,6 +1,8 @@
 import re
 
 from django.core import mail
+from django.core.mail.backends.base import BaseEmailBackend
+from django.test import override_settings
 
 from common.testing import MediaTestCase
 from content.models import Region
@@ -8,6 +10,13 @@ from content.models import Region
 from .models import PasswordResetCode, User
 
 API = '/api/v1'
+
+
+class BrokenMailBackend(BaseEmailBackend):
+    """Stands in for an SMTP server that rejects the login or can't be reached."""
+
+    def send_messages(self, email_messages):
+        raise ConnectionRefusedError('smtp.example.com refused the connection')
 
 
 class AuthFlowTests(MediaTestCase):
@@ -41,6 +50,19 @@ class AuthFlowTests(MediaTestCase):
         self.assertEqual(taken.status_code, 400)
         bad = self.client.post(f'{API}/auth/register/send-code', {'email': 'nope'}, format='json')
         self.assertEqual(bad.status_code, 400)
+
+    @override_settings(EMAIL_BACKEND='accounts.tests.BrokenMailBackend')
+    def test_mail_failure_is_a_readable_503_not_an_html_500(self):
+        with self.assertLogs('accounts.emails', level='ERROR'):
+            res = self.client.post(f'{API}/auth/register/send-code', {'email': 'new@example.com'}, format='json')
+        self.assertEqual(res.status_code, 503)
+        self.assertFalse(res.json()['success'])
+        self.assertIn("couldn't send the verification email", res.json()['message'])
+        # the same guard protects forgot-password
+        User.objects.create_user(email='mama@example.com', password='secret123', full_name='Ana')
+        with self.assertLogs('accounts.emails', level='ERROR'):
+            res = self.client.post(f'{API}/auth/forgot-password', {'email': 'mama@example.com'}, format='json')
+        self.assertEqual(res.status_code, 503)
 
     def test_register_returns_tokens_and_user(self):
         res = self.register()
