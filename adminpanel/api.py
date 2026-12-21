@@ -504,7 +504,7 @@ def _check_day(position):
 def inspirations(request):
     return Response({
         'slots': MAX_PHOTO_POSITION,
-        'quotes': [_quote_row(request, q) for q in DailyQuote.objects.order_by('position')],
+        'quotes': [_quote_row(request, q) for q in DailyQuote.objects.filter(language=_language(request)).order_by('position')],
     })
 
 
@@ -513,7 +513,7 @@ def inspirations(request):
 def inspiration(request, position):
     """PUT saves the message and/or banner image of a day; DELETE removes the whole day."""
     _check_day(position)
-    quote = DailyQuote.objects.filter(position=position).first()
+    quote = DailyQuote.objects.filter(position=position, language=_language(request)).first()
 
     if request.method == 'DELETE':
         if quote is None:
@@ -535,7 +535,7 @@ def inspiration(request, position):
         raise ValidationError('Please write a message.')
 
     if quote is None:
-        quote = DailyQuote(position=position)
+        quote = DailyQuote(position=position, language=_language(request))
     if has_text:
         quote.text = text
     if upload is not None:
@@ -550,7 +550,7 @@ def inspiration(request, position):
 def inspiration_image(request, position):
     """Remove only the banner image (the day falls back to its background)."""
     _check_day(position)
-    quote = DailyQuote.objects.filter(position=position).first()
+    quote = DailyQuote.objects.filter(position=position, language=_language(request)).first()
     if quote is None or not quote.image:
         raise NotFound('There is no banner image for this day.')
     quote.image.delete(save=False)

@@ -39,7 +39,8 @@ class RegionAdmin(admin.ModelAdmin):
 
 @admin.register(DailyQuote)
 class DailyQuoteAdmin(admin.ModelAdmin):
-    list_display = ['position', 'text', 'banner']
+    list_display = ['language', 'position', 'text', 'banner']
+    list_filter = ['language']
     ordering = ['position']
 
     @admin.display(description='Banner')

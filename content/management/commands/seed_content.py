@@ -108,7 +108,7 @@ class Command(BaseCommand):
 
         for position in range(1, days + 1):
             DailyQuote.objects.get_or_create(
-                position=position, defaults={'text': QUOTES[(position - 1) % len(QUOTES)]}
+                position=position, language='en', defaults={'text': QUOTES[(position - 1) % len(QUOTES)]}
             )
         for slug, page in PAGES.items():
             obj, created = Page.objects.get_or_create(

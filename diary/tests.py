@@ -36,6 +36,16 @@ class DiaryTests(MediaTestCase):
         self.assertEqual(day31['quote'], 'Quote 1')
         self.assertIn('eu1', day31['background_url'])
 
+    def test_home_banner_follows_app_language(self):
+        url = f'{API}/days/2026-11-03'
+        spanish = {'HTTP_ACCEPT_LANGUAGE': 'es-MX'}
+        self.assertEqual(self.client.get(url, **spanish).json()['data']['quote'], 'Quote 3')
+        DailyQuote.objects.create(position=3, language='es', text='Hola', image=png('hola.png'))
+        day = self.client.get(url, **spanish).json()['data']
+        self.assertEqual(day['quote'], 'Hola')
+        self.assertIn('hola.png', day['banner_url'])
+        self.assertEqual(self.client.get(url).json()['data']['quote'], 'Quote 3')
+
     def test_spanish_backgrounds_with_english_fallback(self):
         url = f'{API}/days/2026-11-03'
         es = {'HTTP_ACCEPT_LANGUAGE': 'es-MX,es;q=0.9'}

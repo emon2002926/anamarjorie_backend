@@ -49,15 +49,17 @@ class DailyQuote(models.Model):
     """The home-banner content of one day: the sentence and an optional banner image.
     Day N of every month shows quote N; without a banner image the day's background is used."""
 
-    position = models.PositiveIntegerField(unique=True, help_text='1 = first day of the month')
+    language = models.CharField(max_length=5, choices=LANGUAGES, default=DEFAULT_LANGUAGE)
+    position = models.PositiveIntegerField(help_text='1 = first day of the month')
     text = models.TextField(blank=True)
     image = models.ImageField(upload_to='banners/', blank=True, help_text='Optional banner image for the home screen.')
 
     class Meta:
         ordering = ['position']
+        unique_together = [('language', 'position')]
 
     def __str__(self):
-        return f'{self.position}. {self.text[:50]}'
+        return f'{self.language} {self.position}. {self.text[:50]}'
 
 
 class Page(models.Model):

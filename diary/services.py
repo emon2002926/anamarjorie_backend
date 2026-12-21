@@ -33,7 +33,9 @@ class DayResolver:
         self.user = user
         self.request = request
         self.language = request_language(request)
-        rows = list(DailyQuote.objects.all())
+        rows = list(DailyQuote.objects.filter(language=self.language))
+        if not rows and self.language != DEFAULT_LANGUAGE:
+            rows = list(DailyQuote.objects.filter(language=DEFAULT_LANGUAGE))
         self._quotes = [(q.position, q.text) for q in rows if q.text.strip()]
         self._quote_by_day = dict(self._quotes)
         self._banner_by_day = {q.position: q.image for q in rows if q.image}

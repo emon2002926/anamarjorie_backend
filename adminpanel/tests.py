@@ -37,6 +37,21 @@ class BannerImageTests(MediaTestCase):
         res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret123'}, format='json')
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['token']}")
 
+    def test_banner_languages_are_independent(self):
+        url = f'{API}/inspirations/3'
+        for language, message in [('en', 'Hello'), ('es', 'Hola')]:
+            result = self.client.put(f'{url}?language={language}', {
+                'image': png(f'{language}.png'), 'text': message,
+            }, format='multipart')
+            self.assertEqual(result.status_code, 200)
+        spanish = self.client.get(f'{API}/inspirations?language=es').json()['quotes']
+        self.assertEqual([q['text'] for q in spanish], ['Hola'])
+        self.assertEqual(self.client.delete(f'{url}/image?language=es').status_code, 200)
+        self.assertEqual(self.client.delete(f'{url}?language=es').status_code, 200)
+        english = self.client.get(f'{API}/inspirations').json()['quotes'][0]
+        self.assertEqual(english['text'], 'Hello')
+        self.assertIn('en.png', english['image_url'])
+
     def test_banner_image_upload_replace_remove(self):
         url = f'{API}/inspirations/5'
         res = self.client.put(url, {'image': png()}, format='multipart')
