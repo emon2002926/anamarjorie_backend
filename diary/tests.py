@@ -5,7 +5,7 @@ from accounts.models import Plan, User
 from common.testing import MediaTestCase, png
 from content.models import DailyQuote, Region, RegionPhoto
 
-from .models import UserBackground
+from .models import DiaryEntry, EntryMedia, UserBackground
 
 API = '/api/v1'
 
@@ -24,6 +24,25 @@ class DiaryTests(MediaTestCase):
 
     def fake_today(self, date):
         return mock.patch('diary.api._today', return_value=date)
+
+    def test_account_deletion_removes_original_media_after_commit(self):
+        entry = DiaryEntry.objects.create(user=self.user, date=dt.date(2026, 11, 1))
+        photo = EntryMedia.objects.create(entry=entry, kind='photo', file=png())
+        storage, name = photo.file.storage, photo.file.name
+        with self.captureOnCommitCallbacks(execute=True):
+            self.user.delete()
+            self.assertTrue(storage.exists(name))
+        self.assertFalse(storage.exists(name))
+
+    def test_local_midnight_for_day_reads_and_writes(self):
+        now = dt.datetime(2026, 11, 1, 22, tzinfo=dt.timezone.utc)
+        with mock.patch('django.utils.timezone.now', return_value=now):
+            headers = {'HTTP_X_UTC_OFFSET_MINUTES': '330'}
+            self.assertEqual(self.client.get(f'{API}/today', **headers).json()['data']['date'],
+                             '2026-11-02')
+            url = f'{API}/entries/2026-11-02'
+            self.assertEqual(self.client.put(url, {'note': 'today'}, format='json', **headers).status_code, 201)
+            self.assertEqual(self.client.put(url, {'note': 'tomorrow'}, format='json').status_code, 400)
 
     def test_rotation_by_day_of_month(self):
         day1 = self.client.get(f'{API}/days/2026-11-01').json()['data']

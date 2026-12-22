@@ -29,23 +29,29 @@ MEDIA_EXTENSIONS = {
 }
 
 
-def _today():
+def _today(request):
+    try:
+        offset = int(request.headers.get('X-UTC-Offset-Minutes', ''))
+    except ValueError:
+        offset = None
+    if offset is not None and -720 <= offset <= 840:
+        return timezone.localdate(timezone=dt.timezone(dt.timedelta(minutes=offset)))
     return timezone.localdate()
 
 
-def _parse_date(value, *, allow_future=False):
+def _parse_date(request, value, *, allow_future=False):
     try:
         date = dt.date.fromisoformat(str(value))
     except ValueError as exc:
         raise ValidationError({'detail': 'Use a date like 2026-12-07.'}) from exc
-    if not allow_future and date > _today():
+    if not allow_future and date > _today(request):
         raise ValidationError({'detail': 'You can only write about today or earlier days.'})
     return date
 
 
 def _parse_month(request):
     try:
-        return month_bounds(request.query_params.get('month'), _today())
+        return month_bounds(request.query_params.get('month'), _today(request))
     except ValueError as exc:
         raise ValidationError({'detail': 'Use a month like 2026-12.'}) from exc
 
@@ -57,12 +63,12 @@ def _entries_by_date(user, first, last):
 
 @api_view(['GET'])
 def today(request):
-    return ok(day_content(request.user, _today(), request))
+    return ok(day_content(request.user, _today(request), request))
 
 
 @api_view(['GET'])
 def day(request, date):
-    return ok(day_content(request.user, _parse_date(date), request))
+    return ok(day_content(request.user, _parse_date(request, date), request))
 
 
 @api_view(['GET'])
@@ -101,7 +107,7 @@ def entries(request):
 @api_view(['GET', 'PUT'])
 def entry(request, date):
     user = request.user
-    date = _parse_date(date)
+    date = _parse_date(request, date)
     if request.method == 'PUT':
         note = request.data.get('note', '')
         if not isinstance(note, str):
@@ -137,7 +143,7 @@ def _validate_upload(upload, kind):
 @parser_classes([MultiPartParser, FormParser])
 def add_media(request, date):
     user = request.user
-    date = _parse_date(date)
+    date = _parse_date(request, date)
     kind = str(request.data.get('kind', EntryMedia.Kind.PHOTO)).lower()
     if kind not in EntryMedia.Kind.values:
         raise ValidationError({'kind': 'Kind must be photo, video or audio.'})
@@ -169,7 +175,6 @@ def delete_media(request, media_id):
     if media is None:
         raise NotFound('Media not found.')
     entry = media.entry
-    media.file.delete(save=False)
     media.delete()
     return ok(serialize_entry(request, entry), 'Removed.')
 
@@ -178,7 +183,7 @@ def delete_media(request, media_id):
 def favorites(request):
     user = request.user
     if request.method == 'POST':
-        date = _parse_date(request.data.get('date', ''))
+        date = _parse_date(request, request.data.get('date', ''))
         DayFavorite.objects.get_or_create(user=user, date=date)
         return created(day_content(user, date, request), 'Added to favorites.')
 
@@ -198,7 +203,7 @@ def favorites(request):
 
 @api_view(['DELETE'])
 def remove_favorite(request, date):
-    date = _parse_date(date, allow_future=True)
+    date = _parse_date(request, date, allow_future=True)
     DayFavorite.objects.filter(user=request.user, date=date).delete()
     return ok(None, 'Removed from favorites.')
 
@@ -249,6 +254,5 @@ def delete_background(request, background_id):
     bg = UserBackground.objects.filter(id=background_id, user=user).first()
     if bg is None:
         raise NotFound('Background not found.')
-    bg.image.delete(save=False)
     bg.delete()
     return ok(_background_list(request, user), 'Background removed.')

@@ -7,6 +7,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -141,6 +142,7 @@ LOGGING = {
 CORS_ALLOWED_ORIGINS = env_list(
     'CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'
 )
+CORS_ALLOW_HEADERS = (*default_headers, 'x-utc-offset-minutes')
 CORS_URLS_REGEX = r'^/api/.*$'
 
 # ── REST framework ───────────────────────────────────────────────────────────

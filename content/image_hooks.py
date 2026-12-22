@@ -56,7 +56,11 @@ def remove(sender, instance, **kwargs):
     name = file.name or sender.objects.filter(pk=instance.pk).values_list(attr, flat=True).first()
     if name:
         folder = directory(name)
-        transaction.on_commit(lambda: shutil.rmtree(folder, ignore_errors=True))
+        def cleanup():
+            shutil.rmtree(folder, ignore_errors=True)
+            if sender in (User, EntryMedia, UserBackground):
+                file.storage.delete(name)
+        transaction.on_commit(cleanup)
 
 
 for model in IMAGES:
