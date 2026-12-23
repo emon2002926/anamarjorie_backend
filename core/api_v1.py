@@ -6,6 +6,7 @@ from accounts import api as accounts
 from billing import api as billing
 from content import api as content
 from diary import api as diary
+from diary.home import home
 
 urlpatterns = [
     # Auth
@@ -30,6 +31,8 @@ urlpatterns = [
     path('faqs', content.faqs),
     path('plans', content.plans),
     path('subscription/verify', billing.verify_subscription),
+    # Home page
+    path('home', home),
     # Days
     path('today', diary.today),
     path('days/<str:date>', diary.day),
