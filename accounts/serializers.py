@@ -2,6 +2,7 @@ from django.contrib.auth import password_validation
 from rest_framework import serializers
 
 from billing.plans import plan_for
+from content.language import localized, request_language
 from content.models import Region
 from common.images import image_fields
 
@@ -16,7 +17,11 @@ def user_payload(user, request):
         'email': user.email,
         'address': user.address,
         **image_fields(request, user.avatar, 'avatar'),
-        'region': {'id': region.id, 'name': region.name} if region else None,
+        'region': {
+            'id': region.id,
+            'name': region.name,
+            'display_name': localized(region, 'name', request_language(request)),
+        } if region else None,
         'notifications_enabled': user.notifications_enabled,
         'plan': plan_for(user),
         'plan_expires_at': user.plan_expires_at.isoformat() if user.plan_expires_at else None,

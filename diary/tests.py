@@ -1,5 +1,8 @@
 import datetime as dt
+from importlib import import_module
 from unittest import mock
+
+from django.apps import apps
 
 from accounts.models import Plan, User
 from common.testing import MediaTestCase, png
@@ -19,7 +22,7 @@ class DiaryTests(MediaTestCase):
             RegionPhoto.objects.create(region=self.asia, position=pos, image=png(f'as{pos}.png'))
         for pos in range(1, 31):
             DailyQuote.objects.create(position=pos, text=f'Quote {pos}')
-        self.user = User.objects.create_user('mama@example.com', 'secret123', region=self.europe)
+        self.user = User.objects.create_user('mama@example.com', 'secret-mama-1', region=self.europe)
         self.client.force_authenticate(self.user)
 
     def fake_today(self, date):
@@ -202,6 +205,53 @@ class DiaryTests(MediaTestCase):
         res = self.client.delete(f'{API}/media/{media_id}')
         self.assertEqual(res.json()['data']['media'], [])
 
+    def month(self):
+        return [e['date'] for e in self.client.get(f'{API}/entries', {'month': '2026-11'}).json()['data']]
+
+    def add(self, day, kind='photo'):
+        res = self.client.post(f'{API}/entries/{day}/media', {'kind': kind, 'file': png()}, format='multipart')
+        return res.json()['data']['media'][-1]['id']
+
+    def test_a_memory_goes_when_nothing_is_left_in_it(self):
+        day = '2026-11-02'
+        self.client.post(f'{API}/favorites', {'date': day}, format='json')
+        res = self.client.delete(f'{API}/media/{self.add(day)}')
+        self.assertEqual((res.status_code, res.json()['data']['date'], res.json()['data']['note']), (200, day, ''))
+        self.assertTrue(res.json()['data']['background_url'])
+        self.assertEqual(self.month(), [])
+        self.assertIsNone(self.client.get(f'{API}/days/{day}').json()['data']['entry'])
+        self.assertEqual(len(self.client.get(f'{API}/favorites').json()['data']), 1)
+        # The day can be used again.
+        self.client.put(f'{API}/entries/{day}', {'note': 'Again'}, format='json')
+        self.assertEqual(self.month(), [day])
+
+    def test_a_memory_stays_while_something_is_left_in_it(self):
+        User.objects.filter(pk=self.user.pk).update(plan=Plan.YEARLY)
+        self.user.refresh_from_db()
+        first, _ = self.add('2026-11-02'), self.add('2026-11-02')
+        self.client.delete(f'{API}/media/{first}')
+        self.client.put(f'{API}/entries/2026-11-03', {'note': 'Text'}, format='json')
+        self.client.delete(f"{API}/media/{self.add('2026-11-03')}")
+        self.assertEqual(self.month(), ['2026-11-03', '2026-11-02'])
+        # Clearing the note keeps the photo.
+        self.client.put(f'{API}/entries/2026-11-02', {'note': ''}, format='json')
+        self.assertEqual(self.month(), ['2026-11-03', '2026-11-02'])
+
+    def test_clearing_the_only_note_removes_the_memory(self):
+        url = f'{API}/entries/2026-11-02'
+        self.client.put(url, {'note': 'Text'}, format='json')
+        res = self.client.put(url, {'note': '  '}, format='json')
+        self.assertEqual((res.status_code, res.json()['data']['media'], self.month()), (200, [], []))
+        self.assertEqual(self.client.put(url, {'note': ''}, format='json').status_code, 200)
+        self.assertEqual(self.month(), [])
+
+    def test_empty_memories_from_before_are_removed(self):
+        for day, note in ((1, ''), (2, 'Text'), (3, '')):
+            entry = DiaryEntry.objects.create(user=self.user, date=dt.date(2026, 11, day), note=note)
+        EntryMedia.objects.create(entry=entry, kind='photo', file=png())
+        import_module('diary.migrations.0002_delete_empty_memories').delete_empty(apps, None)
+        self.assertEqual(self.month(), ['2026-11-03', '2026-11-02'])
+
     def test_favorites_and_inspirations(self):
         self.client.post(f'{API}/favorites', {'date': '2026-11-03'}, format='json')
         self.client.post(f'{API}/favorites', {'date': '2026-11-03'}, format='json')  # idempotent
@@ -220,6 +270,6 @@ class DiaryTests(MediaTestCase):
     def test_other_users_media_is_hidden(self):
         res = self.client.post(f'{API}/entries/2026-11-02/media', {'kind': 'photo', 'file': png()}, format='multipart')
         media_id = res.json()['data']['media'][0]['id']
-        other = User.objects.create_user('other@example.com', 'secret123')
+        other = User.objects.create_user('other@example.com', 'secret-mama-1')
         self.client.force_authenticate(other)
         self.assertEqual(self.client.delete(f'{API}/media/{media_id}').status_code, 404)

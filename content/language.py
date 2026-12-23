@@ -11,6 +11,15 @@ def normalize_language(value, default=DEFAULT_LANGUAGE):
     return code if code in SUPPORTED_LANGUAGES else default
 
 
+def localized(obj, field, language):
+    """obj.field in [language]; English when that text is empty."""
+    if language != DEFAULT_LANGUAGE:
+        text = getattr(obj, f'{field}_{language}', '')
+        if text.strip():
+            return text
+    return getattr(obj, field)
+
+
 def request_language(request):
     if request is None:
         return DEFAULT_LANGUAGE

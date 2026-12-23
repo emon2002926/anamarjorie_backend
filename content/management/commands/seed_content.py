@@ -12,6 +12,7 @@ from django.core.files import File
 from django.core.management.base import BaseCommand
 
 from content.models import DailyQuote, Faq, Page, Region, RegionPhoto
+from content.spanish import FAQS_ES, REGIONS_ES
 
 DEFAULT_ASSETS = settings.BASE_DIR.parent / 'anamarjorie' / 'assets'
 
@@ -90,7 +91,7 @@ class Command(BaseCommand):
         daily = [assets / name for name in DAILY_IMAGES if (assets / name).exists()]
 
         for order, (name, cover) in enumerate(REGIONS):
-            region, created = Region.objects.get_or_create(name=name, defaults={'order': order})
+            region, created = Region.objects.get_or_create(name=name, defaults={'order': order, 'name_es': REGIONS_ES.get(name, '')})
             if not region.cover_image and (assets / cover).exists():
                 with open(assets / cover, 'rb') as fh:
                     region.cover_image.save(cover, File(fh), save=True)
@@ -123,7 +124,10 @@ class Command(BaseCommand):
                 Page.objects.update_or_create(slug=slug, defaults={'title': page['title'], 'body': page['body']})
             Faq.objects.all().delete()
         if not Faq.objects.exists():
-            Faq.objects.bulk_create(Faq(question=q, answer=a, order=i) for i, (q, a) in enumerate(FAQS))
+            Faq.objects.bulk_create(
+                Faq(question=q, answer=a, question_es=FAQS_ES[q][0], answer_es=FAQS_ES[q][1], order=i)
+                for i, (q, a) in enumerate(FAQS)
+            )
 
         self.stdout.write(self.style.SUCCESS(
             f'Done: {Region.objects.count()} regions, {DailyQuote.objects.count()} quotes, '

@@ -16,8 +16,8 @@ API = '/api/admin'
 
 class InspirationAdminTests(APITestCase):
     def setUp(self):
-        User.objects.create_superuser('boss@example.com', 'secret123', full_name='Boss')
-        res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret123'}, format='json')
+        User.objects.create_superuser('boss@example.com', 'secret-mama-1', full_name='Boss')
+        res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret-mama-1'}, format='json')
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['token']}")
 
     def test_edit_and_delete_message(self):
@@ -33,8 +33,8 @@ class InspirationAdminTests(APITestCase):
 
 class BannerImageTests(MediaTestCase):
     def setUp(self):
-        User.objects.create_superuser('boss@example.com', 'secret123', full_name='Boss')
-        res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret123'}, format='json')
+        User.objects.create_superuser('boss@example.com', 'secret-mama-1', full_name='Boss')
+        res = self.client.post(f'{API}/auth/login', {'email': 'boss@example.com', 'password': 'secret-mama-1'}, format='json')
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['token']}")
 
     def test_banner_languages_are_independent(self):
@@ -69,15 +69,15 @@ class BannerImageTests(MediaTestCase):
 
 class AdminApiTests(APITestCase):
     def setUp(self):
-        self.admin = User.objects.create_superuser('boss@example.com', 'secret123', full_name='Boss')
-        self.u1 = User.objects.create_user('ana@example.com', 'secret123', full_name='Ana', plan=Plan.MONTHLY)
-        self.u2 = User.objects.create_user('bea@example.com', 'secret123', full_name='Bea')
+        self.admin = User.objects.create_superuser('boss@example.com', 'secret-mama-1', full_name='Boss')
+        self.u1 = User.objects.create_user('ana@example.com', 'secret-mama-1', full_name='Ana', plan=Plan.MONTHLY)
+        self.u2 = User.objects.create_user('bea@example.com', 'secret-mama-1', full_name='Bea')
         Payment.objects.create(user=self.u1, plan=Plan.MONTHLY, amount='4.99', paid_at=timezone.now(),
                                payment_method='Visa •••• 4242')
         Payment.objects.create(user=self.u1, plan=Plan.MONTHLY, amount='4.99', status='Failed',
                                paid_at=timezone.now() - dt.timedelta(days=40))
 
-    def login(self, email='boss@example.com', password='secret123'):
+    def login(self, email='boss@example.com', password='secret-mama-1'):
         res = self.client.post(f'{API}/auth/login', {'email': email, 'password': password, 'remember': True}, format='json')
         if res.status_code == 200:
             self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['token']}")
@@ -133,11 +133,11 @@ class AdminApiTests(APITestCase):
     def test_administrators_crud(self):
         self.login()
         res = self.client.post(f'{API}/administrators', {'name': 'Helper', 'email': 'help@example.com',
-                                                         'role': 'Admin', 'password': 'helper1'}, format='json')
+                                                         'role': 'Admin', 'password': 'helper-mama-4'}, format='json')
         self.assertEqual(res.status_code, 201)
         new_id = res.json()['administrator']['id']
         dup = self.client.post(f'{API}/administrators', {'name': 'X', 'email': 'help@example.com',
-                                                         'password': 'helper1'}, format='json')
+                                                         'password': 'helper-mama-4'}, format='json')
         self.assertEqual(dup.status_code, 409)
         res = self.client.put(f'{API}/administrators/{new_id}', {'name': 'Helper 2', 'email': 'help@example.com',
                                                                  'role': 'Super Admin'}, format='json')
@@ -154,10 +154,10 @@ class AdminApiTests(APITestCase):
                                  format='json').json()['resetToken']
         res = self.client.post(f'{API}/auth/reset-password', {
             'email': 'boss@example.com', 'resetToken': token,
-            'newPassword': 'brandnew', 'confirmPassword': 'brandnew',
+            'newPassword': 'fresh-mama-2', 'confirmPassword': 'fresh-mama-2',
         }, format='json')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(self.login(password='brandnew').status_code, 200)
+        self.assertEqual(self.login(password='fresh-mama-2').status_code, 200)
 
     def test_account_profile_and_password(self):
         self.login()
@@ -179,13 +179,13 @@ class AdminApiTests(APITestCase):
                                  {'currentPassword': 'nope', 'newPassword': 'abcdef'}, format='json')
         self.assertEqual(wrong.status_code, 400)
         short = self.client.post(f'{API}/account/password',
-                                 {'currentPassword': 'secret123', 'newPassword': 'abc'}, format='json')
+                                 {'currentPassword': 'secret-mama-1', 'newPassword': 'abc'}, format='json')
         self.assertEqual(short.status_code, 400)
         ok = self.client.post(f'{API}/account/password',
-                              {'currentPassword': 'secret123', 'newPassword': 'brandnew1'}, format='json')
+                              {'currentPassword': 'secret-mama-1', 'newPassword': 'fresh-mama-2'}, format='json')
         self.assertEqual(ok.status_code, 200)
         self.client.credentials()
-        self.assertEqual(self.login('boss2@example.com', 'brandnew1').status_code, 200)
+        self.assertEqual(self.login('boss2@example.com', 'fresh-mama-2').status_code, 200)
 
     def test_account_requires_admin(self):
         self.client.force_authenticate(self.u1)
@@ -195,8 +195,8 @@ class AdminApiTests(APITestCase):
 
 class RegionPhotoApiTests(MediaTestCase):
     def setUp(self):
-        self.admin = User.objects.create_superuser('boss2@example.com', 'secret123', full_name='Boss')
-        self.user = User.objects.create_user('mom@example.com', 'secret123')
+        self.admin = User.objects.create_superuser('boss2@example.com', 'secret-mama-1', full_name='Boss')
+        self.user = User.objects.create_user('mom@example.com', 'secret-mama-1')
         self.region = Region.objects.create(name='Testland')
 
     def test_upload_replace_list_delete(self):

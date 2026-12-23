@@ -6,6 +6,7 @@ class Region(models.Model):
     """A continent the user picks; drives which daily background photos they see."""
 
     name = models.CharField(max_length=60, unique=True)
+    name_es = models.CharField('name (Spanish)', max_length=60, blank=True)
     slug = models.SlugField(max_length=60, unique=True, blank=True)
     cover_image = models.ImageField(upload_to='regions/covers/', blank=True)
     order = models.PositiveIntegerField(default=0)
@@ -80,6 +81,9 @@ class Page(models.Model):
 class Faq(models.Model):
     question = models.CharField(max_length=255)
     answer = models.TextField()
+    # Empty: the app shows the English text.
+    question_es = models.CharField('question (Spanish)', max_length=255, blank=True)
+    answer_es = models.TextField('answer (Spanish)', blank=True)
     order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
 

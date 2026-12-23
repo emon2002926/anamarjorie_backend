@@ -17,6 +17,7 @@ PLANS = {
         'features': [
             'One diary page every day',
             '1 photo per day',
+            '1 voice recording per day',
             'Daily inspiration from your region',
         ],
     },
@@ -32,8 +33,7 @@ PLANS = {
         'own_backgrounds': True,
         'features': [
             'Up to 5 photos per day',
-            'Video and audio memories',
-            'Use your own photos as diary backgrounds',
+            '1 video and 1 voice recording per day',
         ],
     },
     Plan.YEARLY: {

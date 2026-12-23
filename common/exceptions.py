@@ -9,6 +9,8 @@ from rest_framework import exceptions, status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
 
+from .i18n import tr
+
 
 def _first_message(detail):
     """Flatten DRF error detail into one human-readable sentence."""
@@ -17,12 +19,12 @@ def _first_message(detail):
     if isinstance(detail, dict):
         for key, value in detail.items():
             msg = _first_message(value)
-            if key in ('non_field_errors', 'detail'):
+            if key in ('non_field_errors', 'detail') or isinstance(key, int):
                 return msg
-            label = key.replace('_', ' ').capitalize()
+            label = tr(key.replace('_', ' ').capitalize())
             return f'{label}: {msg}' if msg else label
         return ''
-    return str(detail)
+    return tr(str(detail))
 
 
 def api_exception_handler(exc, context):
@@ -33,7 +35,7 @@ def api_exception_handler(exc, context):
     request = context.get('request')
     path = request.path if request is not None else ''
     detail = exc.detail if isinstance(exc, exceptions.APIException) else response.data
-    message = _first_message(detail) or 'Request failed.'
+    message = _first_message(detail) or tr('Request failed.')
 
     if isinstance(exc, (exceptions.NotAuthenticated, exceptions.AuthenticationFailed)):
         response.status_code = status.HTTP_401_UNAUTHORIZED

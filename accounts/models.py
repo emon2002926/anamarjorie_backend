@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models import F
 from django.utils import timezone
 
 
@@ -73,6 +74,8 @@ class User(AbstractUser):
 
     admin_role = models.CharField(max_length=12, choices=AdminRole.choices, default='', blank=True)
     last_active_at = models.DateTimeField(null=True, blank=True)
+    # Sign-ins made before this moment no longer count (see accounts.authentication).
+    sessions_valid_from = models.DateTimeField(null=True, blank=True, editable=False)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []
@@ -84,6 +87,18 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+    def save(self, *args, **kwargs):
+        # set_password() keeps the new password here until it is saved. A changed
+        # password signs out every device, wherever it was changed.
+        changed = self._password is not None and self.pk is not None
+        if changed:
+            self.sessions_valid_from = timezone.now()
+            if kwargs.get('update_fields') is not None:
+                kwargs['update_fields'] = {*kwargs['update_fields'], 'sessions_valid_from'}
+        super().save(*args, **kwargs)
+        if changed:
+            SignInGuard.objects.filter(email=self.email.lower()).delete()
 
     @property
     def sl_no(self):
@@ -113,14 +128,28 @@ class Child(models.Model):
         return self.name
 
 
+class SignInGuard(models.Model):
+    """Wrong passwords in a row for one email (see accounts.limits)."""
+
+    email = models.CharField(max_length=254, unique=True)
+    failures = models.PositiveIntegerField(default=0)
+    wait_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+
 class PasswordResetCode(models.Model):
     """5-digit email code → one-time reset token. Used by app users and admins."""
+
+    MAX_TRIES = 5
+    # New codes for one email: without this, asking again would give endless tries.
+    MAX_CODES = ((timedelta(hours=1), 5), (timedelta(days=1), 10))
 
     email = models.EmailField(db_index=True)
     code = models.CharField(max_length=5)
     reset_token = models.CharField(max_length=64, blank=True, db_index=True)
     expires_at = models.DateTimeField()
     used = models.BooleanField(default=False)
+    tries = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -128,8 +157,14 @@ class PasswordResetCode(models.Model):
 
     @classmethod
     def issue(cls, email):
+        from .limits import TooManyTries
+
         email = email.lower()
-        cls.objects.filter(email=email, used=False).update(used=True)
+        codes = cls.objects.filter(email=email)
+        for period, most in cls.MAX_CODES:
+            if codes.filter(created_at__gt=timezone.now() - period).count() >= most:
+                raise TooManyTries('You asked for too many codes. Please try again later.')
+        codes.filter(used=False).update(used=True)
         return cls.objects.create(
             email=email,
             code=f'{secrets.randbelow(90000) + 10000}',
@@ -137,9 +172,23 @@ class PasswordResetCode(models.Model):
         )
 
     @classmethod
-    def verify_code(cls, email, code):
-        row = cls.objects.filter(email=email.lower(), code=str(code).strip(), used=False).first()
+    def _matching(cls, email, code):
+        """The open code of [email] if [code] is right. After MAX_TRIES it stops working."""
+        from .limits import TooManyTries
+
+        row = cls.objects.filter(email=email.lower(), used=False).first()
         if not row or row.expires_at < timezone.now():
+            return None
+        # Counted before comparing, so tries sent at the same moment all count.
+        counted = cls.objects.filter(pk=row.pk, tries__lt=cls.MAX_TRIES).update(tries=F('tries') + 1)
+        if not counted:
+            raise TooManyTries('Too many wrong codes. Please ask for a new code.')
+        return row if secrets.compare_digest(row.code.encode(), str(code).strip().encode()) else None
+
+    @classmethod
+    def verify_code(cls, email, code):
+        row = cls._matching(email, code)
+        if row is None:
             return None
         row.reset_token = secrets.token_hex(24)
         row.save(update_fields=['reset_token'])
@@ -148,8 +197,8 @@ class PasswordResetCode(models.Model):
     @classmethod
     def consume_code(cls, email, code):
         """Check a 5-digit code and use it up (sign-up verification)."""
-        row = cls.objects.filter(email=email.lower(), code=str(code).strip(), used=False).first()
-        if not row or row.expires_at < timezone.now():
+        row = cls._matching(email, code)
+        if row is None:
             return False
         row.used = True
         row.save(update_fields=['used'])

@@ -5,13 +5,14 @@ import datetime as dt
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from rest_framework import serializers
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 
 from billing.plans import media_limit, plan_for
+from common.i18n import tr
 from common.images import image_fields
+from common.photos import clean_upload
 from common.responses import created, ok
 
 from .models import DayFavorite, DiaryEntry, EntryMedia, UserBackground
@@ -27,6 +28,8 @@ MEDIA_EXTENSIONS = {
     EntryMedia.Kind.VIDEO: {'.mp4', '.mov', '.m4v', '.3gp', '.webm'},
     EntryMedia.Kind.AUDIO: {'.m4a', '.aac', '.mp3', '.wav', '.ogg'},
 }
+
+MAX_ENTRIES = 1000
 
 
 def _today(request):
@@ -52,7 +55,7 @@ def _parse_date(request, value, *, allow_future=False):
 def _parse_month(request):
     try:
         return month_bounds(request.query_params.get('month'), _today(request))
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise ValidationError({'detail': 'Use a month like 2026-12.'}) from exc
 
 
@@ -98,8 +101,8 @@ def entries(request):
     resolver = DayResolver(user, request)
     qs = DiaryEntry.objects.filter(user=user, date__range=(first, last)).prefetch_related('media')
     limit = request.query_params.get('limit')
-    if limit and limit.isdigit():
-        qs = DiaryEntry.objects.filter(user=user).prefetch_related('media')[: int(limit)]
+    if limit and limit.isdecimal():
+        qs = DiaryEntry.objects.filter(user=user).prefetch_related('media')[: min(int(limit), MAX_ENTRIES)]
     favorites = set(DayFavorite.objects.filter(user=user).values_list('date', flat=True))
     return ok([serialize_entry(request, e, resolver, favorite_dates=favorites) for e in qs])
 
@@ -112,6 +115,10 @@ def entry(request, date):
         note = request.data.get('note', '')
         if not isinstance(note, str):
             raise ValidationError({'note': 'Note must be text.'})
+        if not note.strip() and not EntryMedia.objects.filter(entry__user=user, entry__date=date).exists():
+            # Nothing would be left in this memory.
+            DiaryEntry.objects.filter(user=user, date=date).delete()
+            return ok(_empty_entry(request, date), 'Removed.')
         obj, was_created = DiaryEntry.objects.get_or_create(
             user=user, date=date, defaults={'note': note, 'region': user.region}
         )
@@ -127,16 +134,33 @@ def entry(request, date):
     return ok(serialize_entry(request, obj))
 
 
-def _validate_upload(upload, kind):
+def _empty_entry(request, date):
+    """What the app gets for a day that has no memory any more."""
+    background = DayResolver(request.user, request).background(date)
+    return {
+        'id': None, 'date': date.isoformat(), 'note': '', 'media': [],
+        **image_fields(request, None, 'cover'), **image_fields(request, background, 'background'),
+        'is_favorite': DayFavorite.objects.filter(user=request.user, date=date).exists(),
+        'updated_at': None,
+    }
+
+
+def _delete_if_empty(entry):
+    """A day with no note and no files is not a memory."""
+    if not entry.note.strip() and not entry.media.exists():
+        entry.delete()
+
+
+def _checked_upload(upload, kind):
+    """The file to store: checked, and for a photo without its location."""
     if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
-        raise ValidationError({'detail': f'Files must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.'})
+        raise ValidationError({'detail': tr('Files must be smaller than {mb} MB.', mb=settings.MAX_UPLOAD_SIZE_MB)})
     name = upload.name.lower()
     ext = name[name.rfind('.'):] if '.' in name else ''
     content_type = (upload.content_type or '').lower()
     if ext not in MEDIA_EXTENSIONS[kind] and not content_type.startswith(MEDIA_TYPES[kind]):
         raise ValidationError({'detail': f'This file is not a supported {kind}.'})
-    if kind == EntryMedia.Kind.PHOTO:
-        serializers.ImageField().run_validation(upload)
+    return clean_upload(upload) if kind == EntryMedia.Kind.PHOTO else upload
 
 
 @api_view(['POST'])
@@ -159,12 +183,16 @@ def add_media(request, date):
         )
         used = obj.media.filter(kind=kind).count()
         if limit == 0:
-            raise PermissionDenied(f'{kind.capitalize()} memories are not included in the {plan_name} plan.')
+            raise PermissionDenied(tr(
+                '{kind} memories are not included in the {plan} plan.', kind=kind.capitalize(), plan=plan_name,
+            ))
         if used >= limit:
             noun = kind if limit == 1 else f'{kind}s'
-            raise PermissionDenied(f'The {plan_name} plan allows {limit} {noun} per day.')
-        _validate_upload(upload, kind)
-        EntryMedia.objects.create(entry=obj, kind=kind, file=upload, order=obj.media.count())
+            raise PermissionDenied(tr(
+                'The {plan} plan allows {limit} {noun} per day.', plan=plan_name, limit=limit, noun=noun,
+            ))
+        file = _checked_upload(upload, kind)
+        EntryMedia.objects.create(entry=obj, kind=kind, file=file, order=obj.media.count())
     obj.save(update_fields=['updated_at'])
     return created(serialize_entry(request, obj), 'Added to your memory.')
 
@@ -175,8 +203,12 @@ def delete_media(request, media_id):
     if media is None:
         raise NotFound('Media not found.')
     entry = media.entry
-    media.delete()
-    return ok(serialize_entry(request, entry), 'Removed.')
+    with transaction.atomic():
+        media.delete()
+        # The app reads an answer without a note and files as "nothing left".
+        payload = serialize_entry(request, entry)
+        _delete_if_empty(entry)
+    return ok(payload, 'Removed.')
 
 
 @api_view(['GET', 'POST'])
@@ -235,7 +267,7 @@ def backgrounds(request):
             position = 0
         if not 1 <= position <= 31:
             raise ValidationError({'position': 'Position must be a day between 1 and 31.'})
-        serializers.ImageField().run_validation(image)
+        image = clean_upload(image)
         existing = UserBackground.objects.filter(user=user, position=position).first()
         if existing:
             existing.image.delete(save=False)

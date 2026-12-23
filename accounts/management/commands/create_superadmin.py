@@ -1,5 +1,7 @@
 import getpass
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
 from accounts.models import User
@@ -16,8 +18,10 @@ class Command(BaseCommand):
     def handle(self, *args, email, name, password, **options):
         email = email.strip().lower()
         password = password or getpass.getpass('Password: ')
-        if len(password) < 6:
-            raise CommandError('Password must be at least 6 characters.')
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            raise CommandError(' '.join(exc.messages)) from exc
         user = User.objects.filter(email__iexact=email).first()
         if user is None:
             user = User.objects.create_superuser(email=email, password=password, full_name=name)

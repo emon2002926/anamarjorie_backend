@@ -5,7 +5,7 @@ from accounts.models import User
 from common.testing import MediaTestCase, png
 from content.models import DailyQuote, Region, RegionPhoto
 
-from .models import DiaryEntry, EntryMedia
+from .models import DayFavorite, DiaryEntry, EntryMedia
 
 URL = '/api/v1/home'
 
@@ -63,8 +63,16 @@ class HomeTests(MediaTestCase):
         entry = self.add_entry(2, 'First steps')
         EntryMedia.objects.create(entry=entry, kind='photo', file=png('mine.png'))
         memory = self.get_home()['memories'][0]
-        self.assertEqual(set(memory), {'id', 'date', 'note', 'background_image'})
+        self.assertEqual(set(memory), {'id', 'date', 'note', 'is_favorite', 'background_image'})
         self.assertIn('eu2', memory['background_image'])
+
+    def test_memories_say_which_days_are_favorites(self):
+        self.add_entry(1)
+        self.add_entry(2)
+        other = User.objects.create_user('other@example.com', 'secret123')
+        DayFavorite.objects.create(user=self.user, date=dt.date(2026, 11, 1))
+        DayFavorite.objects.create(user=other, date=dt.date(2026, 11, 2))
+        self.assertEqual([m['is_favorite'] for m in self.get_home()['memories']], [False, True])
 
     def test_without_content(self):
         RegionPhoto.objects.all().delete()

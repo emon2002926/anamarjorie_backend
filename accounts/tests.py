@@ -28,7 +28,7 @@ class AuthFlowTests(MediaTestCase):
             self.client.post(f'{API}/auth/register/send-code', {'email': email}, format='json')
             code = PasswordResetCode.objects.filter(email=email.lower()).first().code
         return self.client.post(f'{API}/auth/register', {
-            'full_name': 'Ana Mama', 'email': email, 'password': 'secret123',
+            'full_name': 'Ana Mama', 'email': email, 'password': 'secret-mama-1',
             'region': self.region.id, 'children': ['Lucía', ' ', 'Mateo'], 'code': code,
         }, format='json')
 
@@ -59,7 +59,7 @@ class AuthFlowTests(MediaTestCase):
         self.assertFalse(res.json()['success'])
         self.assertIn("couldn't send the verification email", res.json()['message'])
         # the same guard protects forgot-password
-        User.objects.create_user(email='mama@example.com', password='secret123', full_name='Ana')
+        User.objects.create_user(email='mama@example.com', password='secret-mama-1', full_name='Ana')
         with self.assertLogs('accounts.emails', level='ERROR'):
             res = self.client.post(f'{API}/auth/forgot-password', {'email': 'mama@example.com'}, format='json')
         self.assertEqual(res.status_code, 503)
@@ -84,7 +84,7 @@ class AuthFlowTests(MediaTestCase):
 
     def test_login_and_me(self):
         self.register()
-        res = self.client.post(f'{API}/auth/login', {'email': 'Mama@Example.com', 'password': 'secret123'}, format='json')
+        res = self.client.post(f'{API}/auth/login', {'email': 'Mama@Example.com', 'password': 'secret-mama-1'}, format='json')
         self.assertEqual(res.status_code, 200)
         token = res.json()['data']['access']
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
@@ -114,13 +114,13 @@ class AuthFlowTests(MediaTestCase):
         res = self.client.post(f'{API}/auth/verify-otp', {'email': 'mama@example.com', 'code': code}, format='json')
         token = res.json()['data']['reset_token']
         res = self.client.post(f'{API}/auth/reset-password', {
-            'email': 'mama@example.com', 'reset_token': token, 'password': 'newpass1',
+            'email': 'mama@example.com', 'reset_token': token, 'password': 'fresh-mama-2',
         }, format='json')
         self.assertEqual(res.status_code, 200)
-        self.assertTrue(User.objects.get().check_password('newpass1'))
+        self.assertTrue(User.objects.get().check_password('fresh-mama-2'))
         # token is single-use
         again = self.client.post(f'{API}/auth/reset-password', {
-            'email': 'mama@example.com', 'reset_token': token, 'password': 'other12',
+            'email': 'mama@example.com', 'reset_token': token, 'password': 'other-mama-3',
         }, format='json')
         self.assertEqual(again.status_code, 400)
 
@@ -142,13 +142,14 @@ class AuthFlowTests(MediaTestCase):
         res = self.client.put(f'{API}/me/children', {'children': ['Uno', 'Dos', 'Tres']}, format='json')
         self.assertEqual(len(res.json()['data']), 3)
 
-        res = self.client.post(f'{API}/auth/change-password', {'old_password': 'wrong', 'new_password': 'abcdef1'}, format='json')
+        res = self.client.post(f'{API}/auth/change-password', {'old_password': 'wrong', 'new_password': 'fresh-mama-2'}, format='json')
         self.assertEqual(res.status_code, 400)
-        res = self.client.post(f'{API}/auth/change-password', {'old_password': 'secret123', 'new_password': 'abcdef1'}, format='json')
+        res = self.client.post(f'{API}/auth/change-password', {'old_password': 'secret-mama-1', 'new_password': 'fresh-mama-2'}, format='json')
         self.assertEqual(res.status_code, 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.json()['data']['access']}")
 
         self.assertEqual(self.client.delete(f'{API}/auth/account').status_code, 400)
         self.assertEqual(self.client.delete(f'{API}/auth/account', {'password': 'wrong'}, format='json').status_code, 400)
         self.assertTrue(User.objects.exists())
-        self.assertEqual(self.client.delete(f'{API}/auth/account', {'password': 'abcdef1'}, format='json').status_code, 200)
+        self.assertEqual(self.client.delete(f'{API}/auth/account', {'password': 'fresh-mama-2'}, format='json').status_code, 200)
         self.assertFalse(User.objects.exists())

@@ -5,6 +5,8 @@ from django.core.mail import send_mail
 from rest_framework import status
 from rest_framework.exceptions import APIException
 
+from common.i18n import tr
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,11 +39,12 @@ def _deliver(email, subject, message):
 def send_reset_code(email, code):
     _deliver(
         email,
-        'Your Diario de Mama verification code',
-        (
-            f'Your verification code is {code}.\n\n'
-            f'It expires in {settings.RESET_CODE_TTL_MINUTES} minutes. '
-            'If you did not ask to reset your password, you can ignore this email.'
+        tr('Your Diario de Mama verification code'),
+        tr(
+            'Your verification code is {code}.\n\n'
+            'It expires in {minutes} minutes. '
+            'If you did not ask to reset your password, you can ignore this email.',
+            code=code, minutes=settings.RESET_CODE_TTL_MINUTES,
         ),
     )
 
@@ -49,10 +52,11 @@ def send_reset_code(email, code):
 def send_signup_code(email, code):
     _deliver(
         email,
-        'Verify your email for Diario de Mama',
-        (
-            f'Your verification code is {code}.\n\n'
-            f'It expires in {settings.RESET_CODE_TTL_MINUTES} minutes. '
-            'If you did not try to create an account, you can ignore this email.'
+        tr('Verify your email for Diario de Mama'),
+        tr(
+            'Your verification code is {code}.\n\n'
+            'It expires in {minutes} minutes. '
+            'If you did not try to create an account, you can ignore this email.',
+            code=code, minutes=settings.RESET_CODE_TTL_MINUTES,
         ),
     )

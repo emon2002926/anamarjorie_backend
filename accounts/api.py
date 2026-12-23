@@ -7,11 +7,15 @@ from rest_framework.decorators import api_view, parser_classes, permission_class
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from common.photos import clean_upload
 from common.responses import created, ok
 
+from .authentication import check_session
 from .emails import send_reset_code, send_signup_code
+from .limits import check_sign_in
 from .models import Child, PasswordResetCode, User
 from .serializers import (
     ChangePasswordSerializer,
@@ -72,6 +76,7 @@ def login(request):
     password = str(request.data.get('password', ''))
     if not email or not password:
         raise ValidationError({'detail': 'Email and password are required.'})
+    check_sign_in(email)
     user = authenticate(request, email=email, password=password)
     if user is None:
         raise AuthenticationFailed('Invalid email or password.')
@@ -85,8 +90,10 @@ def login(request):
 def refresh_token(request):
     try:
         refresh = RefreshToken(str(request.data.get('refresh', '')))
-    except Exception as exc:  # TokenError
+        user = User.objects.get(pk=refresh['user_id'], is_active=True)
+    except (TokenError, KeyError, ValueError, User.DoesNotExist) as exc:
         raise AuthenticationFailed('Session expired. Please sign in again.') from exc
+    check_session(user, refresh)
     return ok({'access': str(refresh.access_token)})
 
 
@@ -138,7 +145,8 @@ def change_password(request):
     serializer.is_valid(raise_exception=True)
     request.user.set_password(serializer.validated_data['new_password'])
     request.user.save(update_fields=['password'])
-    return ok(None, 'Password changed successfully.')
+    # Every device is signed out now; these keep the one in use signed in.
+    return ok(_tokens(request.user), 'Password changed successfully.')
 
 
 @api_view(['DELETE'])
@@ -165,8 +173,7 @@ def upload_avatar(request):
     image = request.FILES.get('image')
     if image is None:
         raise ValidationError({'detail': 'Please choose an image.'})
-    field = serializers.ImageField()
-    field.run_validation(image)
+    image = clean_upload(image)
     user = request.user
     if user.avatar:
         user.avatar.delete(save=False)

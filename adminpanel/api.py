@@ -6,26 +6,28 @@ import datetime as dt
 
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
-from rest_framework import serializers
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.emails import send_reset_code
+from accounts.limits import check_sign_in
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
 from content.language import normalize_language
 from content.models import DailyQuote, Region, RegionPhoto
 from common.images import image_fields
-
+from common.parsers import JSONObjectParser
+from common.photos import clean_upload
 
 
 class IsPanelAdmin(BasePermission):
@@ -107,6 +109,20 @@ def payment_row(p):
     }
 
 
+def _check_new_password(password, user=None):
+    try:
+        validate_password(password, user)
+    except DjangoValidationError as exc:
+        raise ValidationError(exc.messages[0]) from exc
+
+
+def _checked_image(upload):
+    try:
+        return clean_upload(upload)
+    except ValidationError as exc:
+        raise ValidationError('This image is damaged or not a PNG, JPG or WEBP file.') from exc
+
+
 def _staff_by_email(email):
     return User.objects.filter(email__iexact=str(email).strip(), is_staff=True, is_active=True).first()
 
@@ -119,6 +135,7 @@ def login(request):
     password = str(request.data.get('password', ''))
     if not email or not password:
         raise ValidationError('Email and password are required.')
+    check_sign_in(email)
     user = authenticate(request, email=email, password=password)
     if user is None or not user.is_staff:
         raise AuthenticationFailed('Invalid email or password.')
@@ -179,8 +196,7 @@ def reset_password(request):
         raise ValidationError('All fields are required.')
     if new != confirm:
         raise ValidationError('Passwords do not match.')
-    if len(new) < 6:
-        raise ValidationError('Password must be at least 6 characters.')
+    _check_new_password(new)
     admin = _staff_by_email(email)
     if admin is None or not PasswordResetCode.consume_token(email, token):
         raise ValidationError('Reset session expired. Please request a new code.')
@@ -224,14 +240,14 @@ def _int(value, default):
 @admin_api(['GET'])
 def users(request):
     search = str(request.query_params.get('search', '')).strip()
-    page = max(1, _int(request.query_params.get('page'), 1))
+    page = min(10**6, max(1, _int(request.query_params.get('page'), 1)))
     limit = min(50, max(1, _int(request.query_params.get('limit'), 10)))
 
     qs = User.objects.app_users().select_related('region').order_by('id')
     if search:
         query = Q(full_name__icontains=search) | Q(email__icontains=search)
         digits = search.lstrip('#')
-        if digits.isdigit():
+        if digits.isdecimal():
             query |= Q(id=int(digits) - 1231)
         qs = qs.filter(query)
 
@@ -307,8 +323,7 @@ def administrators(request):
                 {'error': 'An account with this email already exists.'},
                 status=status.HTTP_409_CONFLICT,
             )
-        if len(password) < 6:
-            raise ValidationError('Password must be at least 6 characters.')
+        _check_new_password(password)
         user = User.objects.create_user(
             email=email, password=password, full_name=name, is_staff=True,
             admin_role=_valid_role(request.data.get('role')),
@@ -350,7 +365,7 @@ def administrator_detail(request, admin_id):
 # ── account (the signed-in admin's own settings) ─────────────────────────────
 
 @admin_api(['PUT'])
-@parser_classes([MultiPartParser, FormParser, JSONParser])
+@parser_classes([MultiPartParser, FormParser, JSONObjectParser])
 def account(request):
     user = request.user
     name = str(request.data.get('name', '')).strip()
@@ -370,10 +385,7 @@ def account(request):
     if image is not None:
         if image.size > 5 * 1024 * 1024:
             raise ValidationError('The image must be smaller than 5 MB.')
-        try:
-            serializers.ImageField().run_validation(image)
-        except (serializers.ValidationError, DjangoValidationError):
-            raise ValidationError('This file is not a valid image (use PNG, JPG or WEBP).')
+        image = _checked_image(image)
         if user.avatar:
             user.avatar.delete(save=False)
         user.avatar = image
@@ -392,13 +404,16 @@ def account_password(request):
     new = str(request.data.get('newPassword') or '')
     if not user.check_password(current):
         raise ValidationError('Your current password is incorrect.')
-    if len(new) < 6:
-        raise ValidationError('New password must be at least 6 characters.')
     if new == current:
         raise ValidationError('Choose a password different from your current one.')
+    _check_new_password(new, user)
     user.set_password(new)
     user.save(update_fields=['password'])
-    return Response({'ok': True})
+    # Every device is signed out now; this token keeps the one in use signed in
+    # for as long as before.
+    token = AccessToken.for_user(user)
+    token['exp'] = request.auth['exp']
+    return Response({'ok': True, 'token': str(token)})
 
 
 # ── daily backgrounds (region photos) ────────────────────────────────────────
@@ -463,10 +478,7 @@ def region_photo(request, region_id, position):
         raise ValidationError('Please choose an image.')
     if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
         raise ValidationError(f'Images must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.')
-    try:
-        serializers.ImageField().run_validation(upload)
-    except (serializers.ValidationError, DjangoValidationError):
-        raise ValidationError('This file is not a valid image (use PNG, JPG or WEBP).')
+    upload = _checked_image(upload)
 
     if photo is None:
         photo = RegionPhoto(region=region, language=language, position=position)
@@ -486,15 +498,6 @@ def _quote_row(request, quote):
     return {'position': quote.position, 'text': quote.text, **image_fields(request, quote.image, 'image')}
 
 
-def _check_image(upload):
-    if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
-        raise ValidationError(f'Images must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.')
-    try:
-        serializers.ImageField().run_validation(upload)
-    except (serializers.ValidationError, DjangoValidationError):
-        raise ValidationError('This file is not a valid image (use PNG, JPG or WEBP).')
-
-
 def _check_day(position):
     if not 1 <= position <= MAX_PHOTO_POSITION:
         raise ValidationError(f'Day must be between 1 and {MAX_PHOTO_POSITION}.')
@@ -509,7 +512,7 @@ def inspirations(request):
 
 
 @admin_api(['PUT', 'DELETE'])
-@parser_classes([MultiPartParser, FormParser, JSONParser])
+@parser_classes([MultiPartParser, FormParser, JSONObjectParser])
 def inspiration(request, position):
     """PUT saves the message and/or banner image of a day; DELETE removes the whole day."""
     _check_day(position)
@@ -530,7 +533,9 @@ def inspiration(request, position):
     if len(text) > MAX_QUOTE_LENGTH:
         raise ValidationError(f'Messages can be at most {MAX_QUOTE_LENGTH} characters.')
     if upload is not None:
-        _check_image(upload)
+        if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+            raise ValidationError(f'Images must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.')
+        upload = _checked_image(upload)
     if has_text and not text and upload is None and not (quote and quote.image):
         raise ValidationError('Please write a message.')
 
