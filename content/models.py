@@ -30,7 +30,7 @@ DEFAULT_LANGUAGE = 'en'
 class RegionPhoto(models.Model):
     """One of the ~30 daily backgrounds of a region, per app language. Day N of
     every month shows the photo at position N (wrapping if there are fewer photos
-    than days). A language with no photos falls back to English."""
+    than days). A day with no photo in a language shows that day's English one."""
 
     region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='photos')
     language = models.CharField(max_length=5, choices=LANGUAGES, default=DEFAULT_LANGUAGE)

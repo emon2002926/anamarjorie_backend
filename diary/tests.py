@@ -81,6 +81,28 @@ class DiaryTests(MediaTestCase):
         self.assertIn('eu3', self.client.get(url).json()['data']['background_url'])
         self.assertIn('eu3', self.client.get(url, HTTP_ACCEPT_LANGUAGE='fr').json()['data']['background_url'])
 
+    def test_each_day_has_its_own_background_in_a_partly_filled_language(self):
+        es = {'HTTP_ACCEPT_LANGUAGE': 'es'}
+        RegionPhoto.objects.create(region=self.europe, language='es', position=1, image=png('es1.png'))
+        RegionPhoto.objects.create(region=self.europe, language='es', position=3, image=png('es3.png'))
+
+        def names(**headers):
+            days = self.client.get(f'{API}/inspirations', {'month': '2026-10'}, **headers).json()['data']
+            return [d['background_url'].rsplit('/', 1)[-1] for d in reversed(days)]
+
+        with self.fake_today(dt.date(2026, 11, 4)):
+            spanish, english = names(**es), names()
+        self.assertEqual(len(spanish), 31)
+        # One Spanish photo is not repeated over the month: other days use their English photo.
+        self.assertTrue(spanish[2].startswith('es3'))
+        self.assertTrue(spanish[1].startswith('eu2'))
+        self.assertTrue(spanish[29].startswith('eu30'))
+        self.assertEqual(len(set(spanish[:30])), 30)
+        self.assertEqual(len(set(english[:30])), 30)
+        # Day 31 has no photo in any language → wraps to day 1 of the same language.
+        self.assertEqual(spanish[30], spanish[0])
+        self.assertEqual(english[30], english[0])
+
     def test_entry_keeps_region_after_region_change(self):
         self.client.put(f'{API}/entries/2026-11-05', {'note': 'Hola'}, format='json')
         self.user.region = self.asia

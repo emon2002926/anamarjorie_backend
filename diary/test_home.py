@@ -34,18 +34,15 @@ class HomeTests(MediaTestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(URL).status_code, 401)
 
-    def test_feature_card_uses_background_until_a_banner_is_set(self):
-        card = self.get_home()['feature_card']
-        self.assertEqual(card['title'], 'Daily Inspiration')
-        self.assertEqual(card['daily_inspiration'], 'Quote 9')
-        self.assertEqual(card['date'], '2026-11-09')
-        self.assertIn('eu9', card['background_image'])
-        self.assertTrue(card['background_image'].startswith('http'))
-
+    def test_feature_card_has_text_but_no_image(self):
         quote = DailyQuote.objects.get(position=9)
         quote.image = png('banner9.png')
         quote.save()
-        self.assertIn('banner', self.get_home()['feature_card']['background_image'])
+        self.assertEqual(self.get_home()['feature_card'], {
+            'title': 'Daily Inspiration',
+            'daily_inspiration': 'Quote 9',
+            'date': '2026-11-09',
+        })
 
     def test_feature_card_follows_app_language(self):
         DailyQuote.objects.create(position=9, language='es', text='Hola')
@@ -74,5 +71,4 @@ class HomeTests(MediaTestCase):
         DailyQuote.objects.all().delete()
         data = self.get_home()
         self.assertEqual(data['memories'], [])
-        self.assertEqual(data['feature_card']['background_image'], '')
         self.assertEqual(data['feature_card']['daily_inspiration'], '')

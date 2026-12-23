@@ -45,12 +45,12 @@ class DayResolver:
         self._region_photos = {}
 
     def _photos_for(self, region_id):
-        """The region's photos by position, in the app language (English if it has none)."""
+        """{day: photo} of the region: the app language's photo, else that day's English one."""
         if region_id not in self._region_photos:
             photos = list(RegionPhoto.objects.filter(region_id=region_id)) if region_id else []
-            mine = [p for p in photos if p.language == self.language]
-            fallback = [p for p in photos if p.language == DEFAULT_LANGUAGE]
-            self._region_photos[region_id] = mine or fallback
+            english = {p.position: p for p in photos if p.language == DEFAULT_LANGUAGE}
+            mine = {p.position: p for p in photos if p.language == self.language}
+            self._region_photos[region_id] = {**english, **mine}
         return self._region_photos[region_id]
 
     def quote(self, date):
@@ -71,7 +71,7 @@ class DayResolver:
         region_id = region_id or self.user.region_id
         photos = self._photos_for(region_id)
         # Day N shows the photo set for day N; days without one wrap over the rest.
-        photo = next((p for p in photos if p.position == date.day), None) or _pick(photos, date.day)
+        photo = photos.get(date.day) or _pick([photos[day] for day in sorted(photos)], date.day)
         return photo.image if photo else None
 
 
