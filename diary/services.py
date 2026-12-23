@@ -64,12 +64,12 @@ class DayResolver:
         """The custom banner image of the day, or None (the app then shows its own default)."""
         return self._banner_by_day.get(date.day)
 
-    def background(self, date, region_id=None):
+    def background(self, date):
+        """The day's background in the user's current region (also for older memories)."""
         own = _pick(self._own, date.day)
         if own is not None:
             return own.image
-        region_id = region_id or self.user.region_id
-        photos = self._photos_for(region_id)
+        photos = self._photos_for(self.user.region_id)
         # Day N shows the photo set for day N; days without one wrap over the rest.
         photo = photos.get(date.day) or _pick([photos[day] for day in sorted(photos)], date.day)
         return photo.image if photo else None
@@ -97,7 +97,7 @@ def serialize_entry(request, entry, resolver=None, favorite_dates=None):
         'date': entry.date.isoformat(),
         'note': entry.note,
         **image_fields(request, cover.file if cover else None, 'cover'),
-        **image_fields(request, resolver.background(entry.date, entry.region_id), 'background'),
+        **image_fields(request, resolver.background(entry.date), 'background'),
         'media': [serialize_media(request, m) for m in media],
         'is_favorite': is_favorite,
         'updated_at': entry.updated_at.isoformat(),
@@ -116,7 +116,7 @@ def day_content(user, date, request=None, resolver=None, favorite_dates=None, en
         is_favorite = DayFavorite.objects.filter(user=user, date=date).exists()
     else:
         is_favorite = date in favorite_dates
-    background = resolver.background(date, entry.region_id if entry else None)
+    background = resolver.background(date)
     banner = resolver.banner(date)
     return {
         'date': date.isoformat(),

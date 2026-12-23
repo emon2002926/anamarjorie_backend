@@ -38,9 +38,7 @@ def home(request):
                 'id': e.id,
                 'date': e.date.isoformat(),
                 'note': e.note,
-                'background_image': _thumbnail_url(
-                    request, resolver.background(e.date, e.region_id)
-                ),
+                'background_image': _thumbnail_url(request, resolver.background(e.date)),
             }
             for e in entries
         ],

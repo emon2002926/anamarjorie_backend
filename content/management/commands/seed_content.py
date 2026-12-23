@@ -54,7 +54,7 @@ FAQS = [
     ('What are the daily backgrounds and the daily inspiration?',
      'Each day of the month shows a different diary background and an inspiring message. The backgrounds depend on the region you choose, and the same photo returns on the same day every month.'),
     ('Can I change my region?',
-     'Yes. Go to More → Change Region and pick a new region. Your past memories keep the background they were created with.'),
+     'Yes. Go to More → Change Region and pick a new region. All your days, including past memories, then show the backgrounds of the new region.'),
     ('Can I use my own photos as diary backgrounds?',
      'Yes, on the paid plans. Your own photos then replace the regional backgrounds.'),
     ('Where do I find my favorite days?',

@@ -103,13 +103,19 @@ class DiaryTests(MediaTestCase):
         self.assertEqual(spanish[30], spanish[0])
         self.assertEqual(english[30], english[0])
 
-    def test_entry_keeps_region_after_region_change(self):
+    def test_saved_memories_follow_the_current_region(self):
         self.client.put(f'{API}/entries/2026-11-05', {'note': 'Hola'}, format='json')
+        self.client.post(f'{API}/favorites', {'date': '2026-11-05'}, format='json')
         self.user.region = self.asia
         self.user.save()
         old = self.client.get(f'{API}/days/2026-11-05').json()['data']
         new = self.client.get(f'{API}/days/2026-11-06').json()['data']
-        self.assertIn('eu5', old['background_url'])
+        listed = self.client.get(f'{API}/entries', {'month': '2026-11'}).json()['data'][0]
+        favorite = self.client.get(f'{API}/favorites').json()['data'][0]
+        home = self.client.get(f'{API}/home').json()['data']['memories'][0]
+        for url in (old['background_url'], old['entry']['background_url'], listed['background_url'],
+                    favorite['background_url'], home['background_image']):
+            self.assertIn('as5', url)
         self.assertIn('as6', new['background_url'])
         self.assertEqual(old['entry']['note'], 'Hola')
 

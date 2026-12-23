@@ -8,8 +8,8 @@ class DiaryEntry(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='entries')
     date = models.DateField()
     note = models.TextField(blank=True)
-    # Region at the time the entry was made, so past days keep their background
-    # after the user changes region.
+    # Region at the time the entry was made (a record only: backgrounds follow
+    # the user's current region).
     region = models.ForeignKey('content.Region', null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
