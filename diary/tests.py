@@ -67,6 +67,8 @@ class DiaryTests(MediaTestCase):
         day = self.client.get(url, **spanish).json()['data']
         self.assertEqual(day['quote'], 'Hola')
         self.assertIn('hola.png', day['banner_url'])
+        # One Spanish quote changes only its own day.
+        self.assertEqual(self.client.get(f'{API}/days/2026-11-04', **spanish).json()['data']['quote'], 'Quote 4')
         self.assertEqual(self.client.get(url).json()['data']['quote'], 'Quote 3')
 
     def test_banner_is_empty_without_a_custom_image(self):
@@ -115,20 +117,21 @@ class DiaryTests(MediaTestCase):
         return [re.split('[_.]', d['background_url'].rsplit('/', 1)[-1])[0] for d in reversed(days)]
 
     def test_inspiration_pages_have_their_own_backgrounds(self):
-        # Until the region has a photo of its own, the memory background is shown.
+        # A photo of another region changes nothing.
         InspirationPhoto.objects.create(region=self.asia, position=3, image=png('asia-insp3.png'))
         self.assertEqual(self.inspiration_backgrounds()[:3], ['eu1', 'eu2', 'eu3'])
 
         InspirationPhoto.objects.create(region=self.europe, position=1, image=png('insp1.png'))
         InspirationPhoto.objects.create(region=self.europe, position=3, image=png('insp3.png'))
         InspirationPhoto.objects.create(region=self.europe, language='es', position=3, image=png('insp3es.png'))
-        self.assertEqual(self.inspiration_backgrounds()[:4], ['insp1', 'insp3', 'insp3', 'insp3'])
+        # Only the days with a photo change; the others keep their memory background.
+        self.assertEqual(self.inspiration_backgrounds()[:5], ['insp1', 'eu2', 'insp3', 'eu4', 'eu5'])
         spanish = self.inspiration_backgrounds(HTTP_ACCEPT_LANGUAGE='es')
-        self.assertEqual(spanish[:3], ['insp1', 'insp3es', 'insp3es'])
+        self.assertEqual(spanish[:3], ['insp1', 'eu2', 'insp3es'])
 
         self.user.region = self.asia
         self.user.save()
-        self.assertEqual(set(self.inspiration_backgrounds()), {'asia-insp3'})
+        self.assertEqual(self.inspiration_backgrounds()[:4], ['as1', 'as2', 'asia-insp3', 'as4'])
 
     def test_inspiration_photos_stay_on_the_inspiration_page(self):
         InspirationPhoto.objects.create(region=self.europe, position=5, image=png('insp5.png'))

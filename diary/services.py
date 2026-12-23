@@ -33,12 +33,13 @@ class DayResolver:
         self.user = user
         self.request = request
         self.language = request_language(request)
-        rows = list(DailyQuote.objects.filter(language=self.language))
-        if not rows and self.language != DEFAULT_LANGUAGE:
-            rows = list(DailyQuote.objects.filter(language=DEFAULT_LANGUAGE))
-        self._quotes = [(q.position, q.text) for q in rows if q.text.strip()]
-        self._quote_by_day = dict(self._quotes)
-        self._banner_by_day = {q.position: q.image for q in rows if q.image}
+        rows = list(DailyQuote.objects.filter(language__in={self.language, DEFAULT_LANGUAGE}))
+        english = [q for q in rows if q.language == DEFAULT_LANGUAGE]
+        mine = [q for q in rows if q.language == self.language]
+        # A day without a quote in the app language shows that day's English one.
+        self._quote_by_day = {q.position: q.text for q in english + mine if q.text.strip()}
+        self._quotes = sorted(self._quote_by_day.items())
+        self._banner_by_day = {q.position: q.image for q in mine or english if q.image}
         self._own = []
         if user.is_paid:
             self._own = list(UserBackground.objects.filter(user=user))
@@ -79,9 +80,11 @@ class DayResolver:
         return self._photo(RegionPhoto, date)
 
     def inspiration_background(self, date):
-        """What is behind the quote on the Daily Inspiration page. The admin's photo also
-        wins over the user's own; until the region has one, it is the day's background."""
-        return self._photo(InspirationPhoto, date) or self.background(date)
+        """What is behind the quote on the Daily Inspiration page: the photo the admin set
+        for exactly this day, also when the user has an own background. A day without one
+        shows its normal background, never the inspiration photo of another day."""
+        photo = self._photos_of(InspirationPhoto).get(date.day)
+        return photo.image if photo else self.background(date)
 
 
 def serialize_media(request, media):

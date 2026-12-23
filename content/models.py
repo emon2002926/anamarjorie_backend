@@ -47,8 +47,8 @@ class RegionPhoto(models.Model):
 
 
 class InspirationPhoto(models.Model):
-    """The background of one Daily Inspiration page, chosen the same way as a
-    RegionPhoto. A region without any shows its RegionPhotos there instead."""
+    """The background of the Daily Inspiration page of day N of every month. It is only
+    for that day: a day without one shows its RegionPhoto."""
 
     region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='inspiration_photos')
     language = models.CharField(max_length=5, choices=LANGUAGES, default=DEFAULT_LANGUAGE)
