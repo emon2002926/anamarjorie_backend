@@ -7,12 +7,13 @@ from django.db.models.signals import post_save, pre_delete, pre_save
 from accounts.models import User
 from common.images import directory, generate_safely
 from diary.models import EntryMedia, UserBackground
-from .models import DailyQuote, Region, RegionPhoto
+from .models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 
 IMAGES = {
     User: ('avatar', 'avatar'),
     Region: ('cover_image', 'region'),
     RegionPhoto: ('image', 'background'),
+    InspirationPhoto: ('image', 'background'),
     DailyQuote: ('image', 'banner'),
     UserBackground: ('image', 'background'),
     EntryMedia: ('file', 'photo'),

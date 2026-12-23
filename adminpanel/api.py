@@ -24,7 +24,7 @@ from accounts.limits import check_sign_in
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
 from content.language import normalize_language
-from content.models import DailyQuote, Region, RegionPhoto
+from content.models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 from common.images import image_fields
 from common.parsers import JSONObjectParser
 from common.photos import clean_upload
@@ -438,33 +438,34 @@ def _photo_row(request, photo):
 
 @admin_api(['GET'])
 def regions(request):
+    language = _language(request)
     return Response({'regions': [
-        {'id': r.id, 'name': r.name, 'photo_count': r.photos.filter(language=_language(request)).count(),
+        {'id': r.id, 'name': r.name,
+         'photo_count': r.photos.filter(language=language).count(),
+         'inspiration_photo_count': r.inspiration_photos.filter(language=language).count(),
          **image_fields(request, r.cover_image, 'image')}
         for r in Region.objects.order_by('order', 'id')
     ]})
 
 
-@admin_api(['GET'])
-def region_photos(request, region_id):
+def _list_photos(request, model, region_id):
     region = _get_region(region_id)
     language = _language(request)
+    photos = model.objects.filter(region=region, language=language).order_by('position')
     return Response({
         'region': {'id': region.id, 'name': region.name},
         'language': language,
         'slots': MAX_PHOTO_POSITION,
-        'photos': [_photo_row(request, p) for p in region.photos.filter(language=language).order_by('position')],
+        'photos': [_photo_row(request, p) for p in photos],
     })
 
 
-@admin_api(['PUT', 'DELETE'])
-@parser_classes([MultiPartParser, FormParser])
-def region_photo(request, region_id, position):
+def _change_photo(request, model, region_id, position):
+    """PUT sets or replaces the photo of a day; DELETE removes it."""
     region = _get_region(region_id)
-    if not 1 <= position <= MAX_PHOTO_POSITION:
-        raise ValidationError(f'Day must be between 1 and {MAX_PHOTO_POSITION}.')
+    _check_day(position)
     language = _language(request)
-    photo = region.photos.filter(language=language, position=position).first()
+    photo = model.objects.filter(region=region, language=language, position=position).first()
 
     if request.method == 'DELETE':
         if photo is None:
@@ -481,12 +482,35 @@ def region_photo(request, region_id, position):
     upload = _checked_image(upload)
 
     if photo is None:
-        photo = RegionPhoto(region=region, language=language, position=position)
+        photo = model(region=region, language=language, position=position)
     else:
         photo.image.delete(save=False)
     photo.image = upload
     photo.save()
     return Response({'photo': _photo_row(request, photo)}, status=status.HTTP_200_OK)
+
+
+@admin_api(['GET'])
+def region_photos(request, region_id):
+    return _list_photos(request, RegionPhoto, region_id)
+
+
+@admin_api(['PUT', 'DELETE'])
+@parser_classes([MultiPartParser, FormParser])
+def region_photo(request, region_id, position):
+    return _change_photo(request, RegionPhoto, region_id, position)
+
+
+@admin_api(['GET'])
+def inspiration_photos(request, region_id):
+    """The backgrounds of the Daily Inspiration page."""
+    return _list_photos(request, InspirationPhoto, region_id)
+
+
+@admin_api(['PUT', 'DELETE'])
+@parser_classes([MultiPartParser, FormParser])
+def inspiration_photo(request, region_id, position):
+    return _change_photo(request, InspirationPhoto, region_id, position)
 
 
 # ── home banner (daily inspiration): message + optional image per day ──────

@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import DailyQuote, Faq, Page, Region, RegionPhoto
+from .models import DailyQuote, Faq, InspirationPhoto, Page, Region, RegionPhoto
 
 
 def thumb(image):
@@ -21,12 +21,16 @@ class RegionPhotoInline(admin.TabularInline):
         return thumb(obj.image)
 
 
+class InspirationPhotoInline(RegionPhotoInline):
+    model = InspirationPhoto
+
+
 @admin.register(Region)
 class RegionAdmin(admin.ModelAdmin):
     list_display = ['name', 'order', 'is_active', 'photo_count', 'cover']
     list_editable = ['order', 'is_active']
     prepopulated_fields = {'slug': ('name',)}
-    inlines = [RegionPhotoInline]
+    inlines = [RegionPhotoInline, InspirationPhotoInline]
 
     @admin.display(description='Daily photos')
     def photo_count(self, obj):

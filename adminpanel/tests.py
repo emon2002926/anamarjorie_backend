@@ -242,3 +242,27 @@ class RegionPhotoApiTests(MediaTestCase):
         bad = SimpleUploadedFile('x.png', b'not an image', content_type='image/png')
         self.assertEqual(self.client.put(f'{base}/1', {'image': bad}, format='multipart').status_code, 400)
         self.assertEqual(self.client.put(f'{base}/1', {}, format='multipart').status_code, 400)
+
+    def test_inspiration_photos_are_apart_from_the_memory_backgrounds(self):
+        base = f'{API}/regions/{self.region.id}/inspiration-photos'
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.get(base).status_code, 403)
+        self.assertEqual(self.client.put(f'{base}/5', {'image': png()}, format='multipart').status_code, 403)
+
+        self.client.force_authenticate(self.admin)
+        first = self.client.put(f'{base}/5', {'image': png()}, format='multipart').json()['photo']
+        again = self.client.put(f'{base}/5', {'image': png('b.png')}, format='multipart').json()['photo']
+        self.assertEqual((again['id'], again['position']), (first['id'], 5))  # replaced, not duplicated
+        self.client.put(f'{base}/6?language=es', {'image': png('es.png')}, format='multipart')
+
+        listing = self.client.get(base).json()
+        self.assertEqual((listing['slots'], [p['position'] for p in listing['photos']]), (31, [5]))
+        self.assertEqual([p['position'] for p in self.client.get(f'{base}?language=es').json()['photos']], [6])
+        self.assertEqual(self.client.get(f'{API}/regions/{self.region.id}/photos').json()['photos'], [])
+        region = self.client.get(f'{API}/regions').json()['regions'][0]
+        self.assertEqual((region['photo_count'], region['inspiration_photo_count']), (0, 1))
+
+        self.assertEqual(self.client.put(f'{base}/32', {'image': png()}, format='multipart').status_code, 400)
+        self.assertEqual(self.client.put(f'{base}/1', {}, format='multipart').status_code, 400)
+        self.assertEqual(self.client.delete(f'{base}/5').status_code, 200)
+        self.assertEqual(self.client.delete(f'{base}/5').status_code, 404)

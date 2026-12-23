@@ -1,4 +1,5 @@
 import datetime as dt
+import re
 from importlib import import_module
 from unittest import mock
 
@@ -6,7 +7,7 @@ from django.apps import apps
 
 from accounts.models import Plan, User
 from common.testing import MediaTestCase, png
-from content.models import DailyQuote, Region, RegionPhoto
+from content.models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 
 from .models import DiaryEntry, EntryMedia, UserBackground
 
@@ -105,6 +106,52 @@ class DiaryTests(MediaTestCase):
         # Day 31 has no photo in any language → wraps to day 1 of the same language.
         self.assertEqual(spanish[30], spanish[0])
         self.assertEqual(english[30], english[0])
+
+    def inspiration_backgrounds(self, **headers):
+        """The file names of the November pages, day 1 first."""
+        with self.fake_today(dt.date(2026, 11, 30)):
+            days = self.client.get(f'{API}/inspirations', {'month': '2026-11'}, **headers).json()['data']
+        # A name that was used before gets an ending: eu1_a8Xk2.png
+        return [re.split('[_.]', d['background_url'].rsplit('/', 1)[-1])[0] for d in reversed(days)]
+
+    def test_inspiration_pages_have_their_own_backgrounds(self):
+        # Until the region has a photo of its own, the memory background is shown.
+        InspirationPhoto.objects.create(region=self.asia, position=3, image=png('asia-insp3.png'))
+        self.assertEqual(self.inspiration_backgrounds()[:3], ['eu1', 'eu2', 'eu3'])
+
+        InspirationPhoto.objects.create(region=self.europe, position=1, image=png('insp1.png'))
+        InspirationPhoto.objects.create(region=self.europe, position=3, image=png('insp3.png'))
+        InspirationPhoto.objects.create(region=self.europe, language='es', position=3, image=png('insp3es.png'))
+        self.assertEqual(self.inspiration_backgrounds()[:4], ['insp1', 'insp3', 'insp3', 'insp3'])
+        spanish = self.inspiration_backgrounds(HTTP_ACCEPT_LANGUAGE='es')
+        self.assertEqual(spanish[:3], ['insp1', 'insp3es', 'insp3es'])
+
+        self.user.region = self.asia
+        self.user.save()
+        self.assertEqual(set(self.inspiration_backgrounds()), {'asia-insp3'})
+
+    def test_inspiration_photos_stay_on_the_inspiration_page(self):
+        InspirationPhoto.objects.create(region=self.europe, position=5, image=png('insp5.png'))
+        self.client.put(f'{API}/entries/2026-11-05', {'note': 'Hola'}, format='json')
+        self.client.post(f'{API}/favorites', {'date': '2026-11-05'}, format='json')
+        with self.fake_today(dt.date(2026, 11, 5)):
+            page = self.client.get(f'{API}/inspirations').json()['data'][0]
+        self.assertIn('insp5', page['background_url'])
+        day = self.client.get(f'{API}/days/2026-11-05').json()['data']
+        listed = self.client.get(f'{API}/entries', {'month': '2026-11'}).json()['data'][0]
+        favorite = self.client.get(f'{API}/favorites').json()['data'][0]
+        home = self.client.get(f'{API}/home').json()['data']['memories'][0]
+        for url in (page['entry']['background_url'], day['background_url'], listed['background_url'],
+                    favorite['background_url'], home['background_image']):
+            self.assertIn('eu5', url)
+
+    def test_inspiration_photo_wins_over_the_users_own_background(self):
+        self.user.plan = Plan.MONTHLY
+        self.user.save()
+        UserBackground.objects.create(user=self.user, position=1, image=png('mine1.png'))
+        self.assertEqual(self.inspiration_backgrounds()[0], 'mine1')
+        InspirationPhoto.objects.create(region=self.europe, position=1, image=png('insp1.png'))
+        self.assertEqual(self.inspiration_backgrounds()[0], 'insp1')
 
     def test_saved_memories_follow_the_current_region(self):
         self.client.put(f'{API}/entries/2026-11-05', {'note': 'Hola'}, format='json')

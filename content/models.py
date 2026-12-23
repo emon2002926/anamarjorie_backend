@@ -46,6 +46,23 @@ class RegionPhoto(models.Model):
         return f'{self.region} · {self.language} · day {self.position}'
 
 
+class InspirationPhoto(models.Model):
+    """The background of one Daily Inspiration page, chosen the same way as a
+    RegionPhoto. A region without any shows its RegionPhotos there instead."""
+
+    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='inspiration_photos')
+    language = models.CharField(max_length=5, choices=LANGUAGES, default=DEFAULT_LANGUAGE)
+    position = models.PositiveIntegerField(help_text='1 = first day of the month')
+    image = models.ImageField(upload_to='regions/inspirations/')
+
+    class Meta:
+        ordering = ['region', 'language', 'position', 'id']
+        unique_together = [('region', 'language', 'position')]
+
+    def __str__(self):
+        return f'{self.region} · {self.language} · inspiration day {self.position}'
+
+
 class DailyQuote(models.Model):
     """The home-banner content of one day: the sentence and an optional banner image.
     Day N of every month shows quote N; without a banner image the day's background is used."""

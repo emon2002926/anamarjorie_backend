@@ -88,7 +88,8 @@ def inspirations(request):
     )
     days = [last - dt.timedelta(days=i) for i in range((last - first).days + 1)]
     data = [
-        day_content(user, d, request, resolver=resolver, favorite_dates=favorites, entries=entries)
+        day_content(user, d, request, resolver=resolver, favorite_dates=favorites, entries=entries,
+                    background=resolver.inspiration_background(d))
         for d in days
     ]
     return ok(data)

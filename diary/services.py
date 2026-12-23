@@ -8,7 +8,7 @@ import datetime as dt
 from common.images import image_fields
 
 from content.language import request_language
-from content.models import DEFAULT_LANGUAGE, DailyQuote, RegionPhoto
+from content.models import DEFAULT_LANGUAGE, DailyQuote, InspirationPhoto, RegionPhoto
 
 from .models import DayFavorite, DiaryEntry, UserBackground
 
@@ -42,16 +42,23 @@ class DayResolver:
         self._own = []
         if user.is_paid:
             self._own = list(UserBackground.objects.filter(user=user))
-        self._region_photos = {}
+        self._photos = {}
 
-    def _photos_for(self, region_id):
-        """{day: photo} of the region: the app language's photo, else that day's English one."""
-        if region_id not in self._region_photos:
-            photos = list(RegionPhoto.objects.filter(region_id=region_id)) if region_id else []
+    def _photos_of(self, model):
+        """{day: photo} of the user's region: the app language's photo, else that day's English one."""
+        if model not in self._photos:
+            region_id = self.user.region_id
+            photos = list(model.objects.filter(region_id=region_id)) if region_id else []
             english = {p.position: p for p in photos if p.language == DEFAULT_LANGUAGE}
             mine = {p.position: p for p in photos if p.language == self.language}
-            self._region_photos[region_id] = {**english, **mine}
-        return self._region_photos[region_id]
+            self._photos[model] = {**english, **mine}
+        return self._photos[model]
+
+    def _photo(self, model, date):
+        """Day N shows the photo set for day N; days without one wrap over the rest."""
+        photos = self._photos_of(model)
+        photo = photos.get(date.day) or _pick([photos[day] for day in sorted(photos)], date.day)
+        return photo.image if photo else None
 
     def quote(self, date):
         # Day N shows the message saved for day N; days without one wrap over the rest.
@@ -69,10 +76,12 @@ class DayResolver:
         own = _pick(self._own, date.day)
         if own is not None:
             return own.image
-        photos = self._photos_for(self.user.region_id)
-        # Day N shows the photo set for day N; days without one wrap over the rest.
-        photo = photos.get(date.day) or _pick([photos[day] for day in sorted(photos)], date.day)
-        return photo.image if photo else None
+        return self._photo(RegionPhoto, date)
+
+    def inspiration_background(self, date):
+        """What is behind the quote on the Daily Inspiration page. The admin's photo also
+        wins over the user's own; until the region has one, it is the day's background."""
+        return self._photo(InspirationPhoto, date) or self.background(date)
 
 
 def serialize_media(request, media):
@@ -104,7 +113,8 @@ def serialize_entry(request, entry, resolver=None, favorite_dates=None):
     }
 
 
-def day_content(user, date, request=None, resolver=None, favorite_dates=None, entries=None):
+def day_content(user, date, request=None, resolver=None, favorite_dates=None, entries=None, background=None):
+    """[background] replaces the day's own background; a memory of the day keeps its own."""
     resolver = resolver or DayResolver(user, request)
     if entries is None:
         entry = (
@@ -116,7 +126,7 @@ def day_content(user, date, request=None, resolver=None, favorite_dates=None, en
         is_favorite = DayFavorite.objects.filter(user=user, date=date).exists()
     else:
         is_favorite = date in favorite_dates
-    background = resolver.background(date)
+    background = background or resolver.background(date)
     banner = resolver.banner(date)
     return {
         'date': date.isoformat(),
