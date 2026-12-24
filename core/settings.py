@@ -149,7 +149,8 @@ CORS_ALLOWED_ORIGINS = env_list(
     'CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'
 )
 CORS_ALLOW_HEADERS = (*default_headers, 'x-utc-offset-minutes')
-CORS_URLS_REGEX = r'^/api/.*$'
+# Pictures too: the panel's preview reads their colours, as the app does.
+CORS_URLS_REGEX = r'^/(api|media)/.*$'
 
 # ── REST framework ───────────────────────────────────────────────────────────
 REST_FRAMEWORK = {

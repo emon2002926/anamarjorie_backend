@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core import mail
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.test import override_settings
 
 from accounts.models import User
 from common.testing import MediaTestCase, png
@@ -116,3 +117,13 @@ class MediaRangeTests(MediaTestCase):
         # The file changed since the first part: start over with the whole file.
         self.assertEqual(self.get('bytes=5-9', HTTP_IF_RANGE='Mon, 01 Jan 2001 00:00:00 GMT')[0].status_code, 200)
         self.assertEqual(self.client.get('/media/none.mp4', HTTP_RANGE='bytes=0-1').status_code, 404)
+
+
+@override_settings(CORS_ALLOWED_ORIGINS=['https://panel.example'])
+class MediaForThePanelTests(MediaTestCase):
+    def test_only_the_admin_panel_may_read_the_colours_of_a_picture(self):
+        url = f"/media/{default_storage.save('regions/photo.png', png())}"
+        allowed = self.client.get(url, HTTP_ORIGIN='https://panel.example')
+        self.assertEqual(allowed['Access-Control-Allow-Origin'], 'https://panel.example')
+        other = self.client.get(url, HTTP_ORIGIN='https://other.example')
+        self.assertNotIn('Access-Control-Allow-Origin', other)
