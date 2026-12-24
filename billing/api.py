@@ -1,9 +1,10 @@
 """Mobile API — in-app subscriptions."""
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.decorators import api_view
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from accounts.models import Plan
 from accounts.serializers import user_payload
@@ -11,6 +12,7 @@ from common.responses import ok
 
 from .apple import AppleError, fetch_transaction
 from .models import StoreSubscription
+from .plans import OFFERED
 
 # Store product id -> backend plan. Keep in sync with the app and the stores.
 PLAN_BY_PRODUCT = {
@@ -70,3 +72,20 @@ def verify_subscription(request):
         user.save(update_fields=['plan', 'plan_expires_at'])
 
     return ok(user_payload(user, request), 'Subscription updated.')
+
+
+@api_view(['POST'])
+def change_plan(request):
+    """Test phase: moves the signed-in user to another plan without paying.
+
+    Body: {plan}. The real plan is not touched (see User.effective_plan).
+    """
+    if not settings.PLAN_TESTING:
+        raise PermissionDenied('Plans cannot be changed yet. You have not been charged.')
+    plan = request.data.get('plan')
+    if plan not in OFFERED:
+        raise ValidationError({'detail': 'Unknown plan.'})
+    user = request.user
+    user.test_plan = plan
+    user.save(update_fields=['test_plan'])
+    return ok(user_payload(user, request), 'Plan changed.')

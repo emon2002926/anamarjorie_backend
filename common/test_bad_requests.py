@@ -37,6 +37,7 @@ APP = [
     ('subscription/verify', 'post', {
         'platform': 'ios', 'product_id': 'x', 'proof': 'x', 'transaction_id': '1',
     }),
+    ('subscription/change', 'post', {'plan': 'Pro'}),
 ]
 PANEL = [
     ('auth/login', 'post', {'email': 'boss@example.com', 'password': 'x', 'remember': True}),
@@ -69,7 +70,7 @@ PATHS = [
 PATH_VALUES = ['0', '9' * 30, 'x', '0001-01-01', '9999-12-31', '%00', '..%2f..%2fdb.sqlite3', '%F0%9F%98%80']
 
 
-@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'], PLAN_TESTING=True)
 class BadRequestTests(MediaTestCase):
     def setUp(self):
         self.client.raise_request_exception = False

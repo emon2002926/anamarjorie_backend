@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import password_validation
 from rest_framework import serializers
 
@@ -24,6 +25,7 @@ def user_payload(user, request):
         } if region else None,
         'notifications_enabled': user.notifications_enabled,
         'plan': plan_for(user),
+        'plan_testing': settings.PLAN_TESTING,
         'plan_expires_at': user.plan_expires_at.isoformat() if user.plan_expires_at else None,
         'children': [{'id': c.id, 'name': c.name} for c in user.children.all()],
     }

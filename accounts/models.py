@@ -10,6 +10,10 @@ from django.utils import timezone
 
 class Plan(models.TextChoices):
     FREE = 'Free', 'Free'
+    STANDARD = 'Standard', 'Standard'
+    PREMIUM = 'Premium', 'Premium'
+    PRO = 'Pro', 'Pro'
+    # No longer offered; older accounts and payments may still have them.
     MONTHLY = 'Monthly', 'Monthly'
     YEARLY = 'Yearly', 'Yearly'
 
@@ -71,6 +75,12 @@ class User(AbstractUser):
 
     plan = models.CharField(max_length=10, choices=Plan.choices, default=Plan.FREE)
     plan_expires_at = models.DateTimeField(null=True, blank=True)
+    # Test phase: the plan picked in the app without paying. It only counts while
+    # settings.PLAN_TESTING is on; the real plan above stays as it is.
+    # db_default: the version before this one can still create accounts.
+    test_plan = models.CharField(
+        max_length=10, choices=Plan.choices, blank=True, default='', db_default=''
+    )
 
     admin_role = models.CharField(max_length=12, choices=AdminRole.choices, default='', blank=True)
     last_active_at = models.DateTimeField(null=True, blank=True)
@@ -105,14 +115,17 @@ class User(AbstractUser):
         return f'#{1231 + (self.id or 0)}'
 
     @property
-    def is_paid(self):
-        if self.plan == Plan.FREE:
-            return False
-        return self.plan_expires_at is None or self.plan_expires_at > timezone.now()
+    def effective_plan(self):
+        """The plan that counts right now."""
+        if settings.PLAN_TESTING and self.test_plan:
+            return self.test_plan
+        if self.plan_expires_at is None or self.plan_expires_at > timezone.now():
+            return self.plan
+        return Plan.FREE
 
     @property
-    def effective_plan(self):
-        return self.plan if self.is_paid else Plan.FREE
+    def is_paid(self):
+        return self.effective_plan != Plan.FREE
 
 
 class Child(models.Model):

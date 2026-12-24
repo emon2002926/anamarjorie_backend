@@ -213,7 +213,7 @@ def dashboard_stats(request):
     now = timezone.now()
     today_start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     month_start = today_start.replace(day=1)
-    paying = users.filter(plan__in=[Plan.MONTHLY, Plan.YEARLY]).filter(
+    paying = users.exclude(plan=Plan.FREE).filter(
         Q(plan_expires_at__isnull=True) | Q(plan_expires_at__gt=now)
     )
     revenue = Payment.objects.filter(

@@ -81,6 +81,9 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': os.getenv('DB_PATH', str(BASE_DIR / 'db.sqlite3')),
+        # When several people save at the same moment, each waits for its turn.
+        # Without this the later ones fail with "database is locked".
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE', 'timeout': 20},
     }
 }
 
@@ -180,6 +183,11 @@ ADMIN_REMEMBER_TOKEN_LIFETIME = timedelta(days=30)
 RESET_CODE_TTL_MINUTES = 15
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Test phase: people switch plans in the app without paying. On for now, so that
+# every plan can be shown. BEFORE THE APP IS PUBLISHED set PLAN_TESTING=False on
+# the server; everyone is then back on the plan they paid for.
+PLAN_TESTING = env_bool('PLAN_TESTING', True)
 
 # In-app purchases (App Store Server API)
 APPLE_BUNDLE_ID = os.getenv('APPLE_BUNDLE_ID', '')

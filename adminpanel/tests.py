@@ -2,6 +2,7 @@ import datetime as dt
 import re
 
 from django.core import mail
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
@@ -119,6 +120,16 @@ class AdminApiTests(APITestCase):
         detail = self.client.get(f"{API}/users/{self.u1.id}").json()
         self.assertEqual(len(detail['payments']), 2)
         self.assertEqual(self.client.get(f'{API}/users/{self.admin.id}').status_code, 404)
+
+    @override_settings(PLAN_TESTING=True)
+    def test_only_people_who_paid_count_as_paying(self):
+        User.objects.create_user('cleo@example.com', 'secret-mama-1', plan=Plan.STANDARD)
+        # Picked in the test phase: shown on the user, but nobody paid for it.
+        User.objects.filter(pk=self.u2.pk).update(test_plan=Plan.PRO)
+        self.login()
+        self.assertEqual(self.client.get(f'{API}/dashboard/stats').json()['totalPayingUsers'], 2)
+        rows = self.client.get(f'{API}/users').json()['users']
+        self.assertEqual([row['current_plan'] for row in rows], ['Monthly', 'Pro', 'Standard'])
 
     def test_payments_sort_and_csv(self):
         self.login()

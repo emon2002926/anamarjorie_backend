@@ -4,7 +4,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 
-from billing.plans import PLANS
+from billing.plans import OFFERED, PLANS
 from common.responses import ok
 from common.images import image_fields
 
@@ -55,4 +55,4 @@ def faqs(request):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def plans(request):
-    return ok(list(PLANS.values()))
+    return ok([PLANS[plan] for plan in OFFERED])

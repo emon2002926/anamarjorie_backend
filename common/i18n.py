@@ -84,6 +84,10 @@ SPANISH = {
     'This purchase is not a subscription.': 'Esta compra no es una suscripción.',
     'This subscription is already linked to another account.': 'Esta suscripción ya está vinculada a otra cuenta.',
     'Subscription updated.': 'Suscripción actualizada.',
+    'Plans cannot be changed yet. You have not been charged.':
+        'Aún no se puede cambiar de plan. No se te ha cobrado nada.',
+    'Unknown plan.': 'No reconocemos este plan.',
+    'Plan changed.': 'Plan cambiado.',
     'Subscriptions are not configured on the server yet.':
         'Las suscripciones aún no están configuradas en el servidor.',
     'Missing transaction id.': 'Falta el identificador de la compra.',
@@ -118,7 +122,7 @@ SPANISH = {
     # Words used inside the texts above
     'Photo': 'foto', 'Video': 'video', 'Audio': 'audio',
     'photo': 'foto', 'photos': 'fotos', 'videos': 'videos', 'audios': 'audios',
-    'Free': 'Gratis', 'Monthly': 'Mensual', 'Yearly': 'Anual',
+    'Free': 'Gratis', 'Standard': 'Estándar', 'Monthly': 'Mensual', 'Yearly': 'Anual',
     # Field names in front of an error ("Email: …")
     'Email': 'Correo electrónico',
     'Password': 'Contraseña',

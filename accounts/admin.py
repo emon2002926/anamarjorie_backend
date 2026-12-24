@@ -20,7 +20,7 @@ class UserAdmin(BaseUserAdmin):
         (None, {'fields': ('email', 'password')}),
         ('Profile', {'fields': ('full_name', 'address', 'phone', 'country', 'avatar', 'region',
                                 'notifications_enabled', 'status')}),
-        ('Subscription', {'fields': ('plan', 'plan_expires_at')}),
+        ('Subscription', {'fields': ('plan', 'plan_expires_at', 'test_plan')}),
         ('Admin panel', {'fields': ('is_staff', 'admin_role', 'is_superuser', 'is_active')}),
         ('Dates', {'fields': ('last_login', 'last_active_at', 'date_joined')}),
     )

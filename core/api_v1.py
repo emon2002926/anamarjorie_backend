@@ -31,6 +31,7 @@ urlpatterns = [
     path('faqs', content.faqs),
     path('plans', content.plans),
     path('subscription/verify', billing.verify_subscription),
+    path('subscription/change', billing.change_plan),
     # Home page
     path('home', home),
     # Days
