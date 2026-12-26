@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 # Bounding boxes preserve the full frame, including text near the edges.
 SIZES = {
     'avatar': {'thumbnail': (256, 256)},
+    'child': {'thumbnail': (480, 480)},
     'region': {'thumbnail': (480, 640)},
     'photo': {'thumbnail': (480, 800), 'display': (1600, 2400)},
     'background': {'thumbnail': (480, 800), 'display': (1080, 2400)},

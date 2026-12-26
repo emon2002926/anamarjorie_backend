@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth import password_validation
+from django.utils import timezone
 from rest_framework import serializers
 
 from billing.plans import plan_for
@@ -8,6 +11,15 @@ from content.models import Region
 from common.images import image_fields
 
 from .models import Child, User
+
+
+def child_payload(child, request):
+    return {
+        'id': child.id,
+        'name': child.name,
+        'birthday': child.birthday.isoformat() if child.birthday else None,
+        **image_fields(request, child.photo, 'photo'),
+    }
 
 
 def user_payload(user, request):
@@ -27,7 +39,7 @@ def user_payload(user, request):
         'plan': plan_for(user),
         'plan_testing': settings.PLAN_TESTING,
         'plan_expires_at': user.plan_expires_at.isoformat() if user.plan_expires_at else None,
-        'children': [{'id': c.id, 'name': c.name} for c in user.children.all()],
+        'children': [child_payload(c, request) for c in user.children.all()],
     }
 
 
@@ -80,6 +92,23 @@ class ProfileSerializer(serializers.Serializer):
             setattr(user, key, value.strip() if isinstance(value, str) else value)
         user.save(update_fields=list(data.keys()))
         return user
+
+
+class ChildSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    birthday = serializers.DateField(required=False, allow_null=True)
+
+    def validate_birthday(self, value):
+        # One day more: somewhere it is tomorrow already.
+        if value and value > timezone.localdate() + timedelta(days=1):
+            raise serializers.ValidationError('It cannot be in the future.')
+        return value
+
+    def update(self, child, data):
+        for key, value in data.items():
+            setattr(child, key, value)
+        child.save(update_fields=list(data.keys()))
+        return child
 
 
 class ChangePasswordSerializer(serializers.Serializer):

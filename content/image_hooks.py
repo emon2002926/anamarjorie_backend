@@ -4,13 +4,14 @@ import shutil
 from django.db import transaction
 from django.db.models.signals import post_save, pre_delete, pre_save
 
-from accounts.models import User
+from accounts.models import Child, User
 from common.images import directory, generate_safely
 from diary.models import EntryMedia, UserBackground
 from .models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 
 IMAGES = {
     User: ('avatar', 'avatar'),
+    Child: ('photo', 'child'),
     Region: ('cover_image', 'region'),
     RegionPhoto: ('image', 'background'),
     InspirationPhoto: ('image', 'background'),
@@ -59,7 +60,7 @@ def remove(sender, instance, **kwargs):
         folder = directory(name)
         def cleanup():
             shutil.rmtree(folder, ignore_errors=True)
-            if sender in (User, EntryMedia, UserBackground):
+            if sender in (User, Child, EntryMedia, UserBackground):
                 file.storage.delete(name)
         transaction.on_commit(cleanup)
 

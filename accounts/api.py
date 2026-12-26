@@ -2,6 +2,7 @@
 
 from django.contrib.auth import authenticate
 from django.db import transaction
+from django.db.models import Max
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
@@ -19,10 +20,12 @@ from .limits import check_sign_in
 from .models import Child, PasswordResetCode, User
 from .serializers import (
     ChangePasswordSerializer,
+    ChildSerializer,
     DeleteAccountSerializer,
     ProfileSerializer,
     RegisterSerializer,
     ResetPasswordSerializer,
+    child_payload,
     user_payload,
 )
 
@@ -182,19 +185,80 @@ def upload_avatar(request):
     return ok(user_payload(user, request), 'Profile photo updated.')
 
 
-@api_view(['GET', 'PUT'])
+def _save_names(user, names):
+    """App versions that know only names send the whole list. A child keeps its
+    photo and birthday: it is found by its name, or by its place when it was renamed."""
+    before = list(user.children.all())
+    left = {child.id: child for child in before}
+    found = {}
+    for i, name in enumerate(names):
+        same = next((c for c in left.values() if c.name == name), None)
+        if same:
+            found[i] = left.pop(same.id)
+    if len(names) >= len(before):  # else one was removed, and the places have moved
+        for i, child in enumerate(before):
+            if i not in found and child.id in left:
+                found[i] = left.pop(child.id)
+    user.children.filter(id__in=left).delete()
+    for i, name in enumerate(names):
+        child = found.get(i) or Child(user=user)
+        child.name, child.order = name, i
+        child.save(update_fields=['name', 'order'] if child.pk else None)
+
+
+@api_view(['GET', 'POST', 'PUT'])
 def children(request):
     user = request.user
+    if request.method == 'POST':
+        serializer = ChildSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            last = user.children.aggregate(last=Max('order'))['last']
+            child = Child.objects.create(
+                user=user, order=0 if last is None else last + 1, **serializer.validated_data
+            )
+        return created(child_payload(child, request), 'Child added.')
     if request.method == 'PUT':
         names = request.data.get('children')
         if not isinstance(names, list):
             raise ValidationError({'children': 'Send a list of names.'})
         names = [str(n).strip()[:100] for n in names if str(n).strip()]
         with transaction.atomic():
-            user.children.all().delete()
-            Child.objects.bulk_create(
-                Child(user=user, name=name, order=i) for i, name in enumerate(names)
-            )
-    data = [{'id': c.id, 'name': c.name} for c in user.children.all()]
+            _save_names(user, names)
+    data = [child_payload(c, request) for c in user.children.all()]
     message = 'Children saved.' if request.method == 'PUT' else ''
     return ok(data, message, status=status.HTTP_200_OK)
+
+
+def _own_child(request, child_id):
+    child = request.user.children.filter(id=child_id).first()
+    if child is None:
+        raise NotFound('Child not found.')
+    return child
+
+
+@api_view(['PATCH', 'DELETE'])
+def child_detail(request, child_id):
+    child = _own_child(request, child_id)
+    if request.method == 'DELETE':
+        child.delete()
+        return ok(None, 'Child removed.')
+    serializer = ChildSerializer(child, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return ok(child_payload(child, request), 'Child saved.')
+
+
+@api_view(['POST'])
+@parser_classes([MultiPartParser, FormParser])
+def upload_child_photo(request, child_id):
+    child = _own_child(request, child_id)
+    image = request.FILES.get('image')
+    if image is None:
+        raise ValidationError({'detail': 'Please choose an image.'})
+    image = clean_upload(image)
+    if child.photo:
+        child.photo.delete(save=False)
+    child.photo = image
+    child.save(update_fields=['photo'])
+    return ok(child_payload(child, request), 'Photo updated.')

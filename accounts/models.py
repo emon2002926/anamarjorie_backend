@@ -1,5 +1,6 @@
 import secrets
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
@@ -128,9 +129,17 @@ class User(AbstractUser):
         return self.effective_plan != Plan.FREE
 
 
+def child_photo_path(child, filename):
+    """Uploaded files open without signing in, so nobody may be able to guess the address."""
+    return f'children/{secrets.token_urlsafe(16)}{Path(filename).suffix.lower()}'
+
+
 class Child(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='children')
     name = models.CharField(max_length=100)
+    birthday = models.DateField(null=True, blank=True)
+    # db_default: the version before this one can still add children.
+    photo = models.ImageField(upload_to=child_photo_path, blank=True, default='', db_default='')
     order = models.PositiveIntegerField(default=0)
 
     class Meta:

@@ -23,6 +23,8 @@ urlpatterns = [
     path('me', accounts.me),
     path('me/avatar', accounts.upload_avatar),
     path('me/children', accounts.children),
+    path('me/children/<int:child_id>', accounts.child_detail),
+    path('me/children/<int:child_id>/photo', accounts.upload_child_photo),
     path('me/backgrounds', diary.backgrounds),
     path('me/backgrounds/<int:background_id>', diary.delete_background),
     # Public content

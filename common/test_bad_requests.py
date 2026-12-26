@@ -4,7 +4,7 @@ import json
 
 from django.test import override_settings
 
-from accounts.models import SignInGuard, User
+from accounts.models import Child, SignInGuard, User
 from content.models import Region
 
 from .testing import MediaTestCase
@@ -31,6 +31,9 @@ APP = [
     ('auth/change-password', 'post', {'old_password': 'x', 'new_password': 'long-pass-91'}),
     ('auth/account', 'delete', {'password': 'x'}),
     ('me', 'patch', {'full_name': 'N', 'address': 'x', 'region': 1, 'notifications_enabled': True}),
+    ('me/children', 'post', {'name': 'A', 'birthday': '2024-02-29'}),
+    ('me/children/1', 'patch', {'name': 'A', 'birthday': '2024-02-29'}),
+    ('me/children/1/photo', 'post', {'image': 'x'}),
     ('me/children', 'put', {'children': ['A']}),
     ('entries/2026-12-01', 'put', {'note': 'x'}),
     ('favorites', 'post', {'date': '2026-12-01'}),
@@ -62,7 +65,8 @@ PANEL_QUERIES = [
 ]
 PATHS = [
     ('get', '/api/v1/days/{}'), ('get', '/api/v1/entries/{}'), ('delete', '/api/v1/favorites/{}'),
-    ('get', '/api/v1/pages/{}'), ('delete', '/api/v1/media/{}'), ('get', '/api/admin/users/{}'),
+    ('get', '/api/v1/pages/{}'), ('delete', '/api/v1/media/{}'), ('delete', '/api/v1/me/children/{}'),
+    ('get', '/api/admin/users/{}'),
     ('get', '/api/admin/regions/{}/photos'), ('delete', '/api/admin/regions/1/photos/{}'),
     ('delete', '/api/admin/inspirations/{}'), ('delete', '/api/admin/administrators/{}'),
     ('get', '/media/{}'),
@@ -76,6 +80,7 @@ class BadRequestTests(MediaTestCase):
         self.client.raise_request_exception = False
         region = Region.objects.first() or Region.objects.create(name='London', slug='london')
         self.ana = User.objects.create_user('ana@example.com', 'long-pass-91', region=region)
+        Child.objects.create(id=1, user=self.ana, name='A')
         self.boss = User.objects.create_user(
             'boss@example.com', 'long-pass-91', is_staff=True, admin_role=User.AdminRole.SUPER_ADMIN,
         )
