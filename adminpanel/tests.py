@@ -6,10 +6,11 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from accounts.models import Plan, User
+from accounts.models import Child, Plan, User
 from billing.models import Payment
 from common.testing import MediaTestCase, png
 from content.models import Region
+from diary.models import DiaryEntry, EntryMedia
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 API = '/api/admin'
@@ -71,11 +72,11 @@ class BannerImageTests(MediaTestCase):
 class AdminApiTests(APITestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('boss@example.com', 'secret-mama-1', full_name='Boss')
-        self.u1 = User.objects.create_user('ana@example.com', 'secret-mama-1', full_name='Ana', plan=Plan.MONTHLY)
+        self.u1 = User.objects.create_user('ana@example.com', 'secret-mama-1', full_name='Ana', plan=Plan.SILVER)
         self.u2 = User.objects.create_user('bea@example.com', 'secret-mama-1', full_name='Bea')
-        Payment.objects.create(user=self.u1, plan=Plan.MONTHLY, amount='4.99', paid_at=timezone.now(),
+        Payment.objects.create(user=self.u1, plan=Plan.SILVER, amount='4.99', paid_at=timezone.now(),
                                payment_method='Visa •••• 4242')
-        Payment.objects.create(user=self.u1, plan=Plan.MONTHLY, amount='4.99', status='Failed',
+        Payment.objects.create(user=self.u1, plan=Plan.SILVER, amount='4.99', status='Failed',
                                paid_at=timezone.now() - dt.timedelta(days=40))
 
     def login(self, email='boss@example.com', password='secret-mama-1'):
@@ -119,17 +120,32 @@ class AdminApiTests(APITestCase):
 
         detail = self.client.get(f"{API}/users/{self.u1.id}").json()
         self.assertEqual(len(detail['payments']), 2)
+        self.assertEqual([detail['user'][key] for key in ('children', 'memories', 'storage_used', 'storage_total')],
+                         [0, 0, 0, 20 * 1024**3])
         self.assertEqual(self.client.get(f'{API}/users/{self.admin.id}').status_code, 404)
+
+    def test_user_details_say_how_much_there_is_but_not_what(self):
+        mia, leo = (Child.objects.create(user=self.u1, name=name) for name in ('Mia', 'Leo'))
+        for child, sizes in ((mia, [1000, 200]), (leo, [30, None])):  # None: not measured yet
+            entry = DiaryEntry.objects.create(user=self.u1, child=child, date=dt.date(2026, 12, 1), note='Our secret')
+            for size in sizes:
+                EntryMedia.objects.create(entry=entry, kind='photo', file='entries/secret.jpg', size=size)
+        self.login()
+        res = self.client.get(f'{API}/users/{self.u1.id}')
+        user = res.json()['user']
+        self.assertEqual((user['children'], user['memories'], user['storage_used']), (2, 2, 1230))
+        for private in ('Mia', 'Leo', 'secret'):
+            self.assertNotIn(private, res.content.decode())
 
     @override_settings(PLAN_TESTING=True)
     def test_only_people_who_paid_count_as_paying(self):
-        User.objects.create_user('cleo@example.com', 'secret-mama-1', plan=Plan.STANDARD)
+        User.objects.create_user('cleo@example.com', 'secret-mama-1', plan=Plan.SILVER)
         # Picked in the test phase: shown on the user, but nobody paid for it.
-        User.objects.filter(pk=self.u2.pk).update(test_plan=Plan.PRO)
+        User.objects.filter(pk=self.u2.pk).update(test_plan=Plan.GOLD)
         self.login()
         self.assertEqual(self.client.get(f'{API}/dashboard/stats').json()['totalPayingUsers'], 2)
         rows = self.client.get(f'{API}/users').json()['users']
-        self.assertEqual([row['current_plan'] for row in rows], ['Monthly', 'Pro', 'Standard'])
+        self.assertEqual([row['current_plan'] for row in rows], ['Silver', 'Gold', 'Silver'])
 
     def test_payments_sort_and_csv(self):
         self.login()

@@ -12,6 +12,7 @@ python manage.py collectstatic --noinput
 # Finished photos are skipped on later deploys.
 (
     python manage.py clean_photos || true
+    python manage.py measure_files || true
     if [ "${OPTIMIZED_IMAGES:-true}" = "true" ]; then
         python manage.py optimize_images
     fi

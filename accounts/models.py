@@ -9,14 +9,23 @@ from django.db.models import F
 from django.utils import timezone
 
 
+# The plans before December 2026. App versions from then still ask for them.
+EARLIER_PLANS = {
+    'Free': 'Basic', 'Standard': 'Silver', 'Premium': 'Silver', 'Pro': 'Gold',
+    'Monthly': 'Silver', 'Yearly': 'Silver',
+}
+
+
 class Plan(models.TextChoices):
-    FREE = 'Free', 'Free'
-    STANDARD = 'Standard', 'Standard'
-    PREMIUM = 'Premium', 'Premium'
-    PRO = 'Pro', 'Pro'
-    # No longer offered; older accounts and payments may still have them.
-    MONTHLY = 'Monthly', 'Monthly'
-    YEARLY = 'Yearly', 'Yearly'
+    BASIC = 'Basic', 'Basic'
+    SILVER = 'Silver', 'Silver'
+    GOLD = 'Gold', 'Gold'
+
+    @classmethod
+    def named(cls, name):
+        """The plan called [name], also by its earlier name; None when there is none."""
+        name = EARLIER_PLANS.get(name, name) if isinstance(name, str) else None
+        return cls(name) if name in cls.values else None
 
 
 class UserManager(BaseUserManager):
@@ -74,7 +83,7 @@ class User(AbstractUser):
     notifications_enabled = models.BooleanField(default=False)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
 
-    plan = models.CharField(max_length=10, choices=Plan.choices, default=Plan.FREE)
+    plan = models.CharField(max_length=10, choices=Plan.choices, default=Plan.BASIC)
     plan_expires_at = models.DateTimeField(null=True, blank=True)
     # Test phase: the plan picked in the app without paying. It only counts while
     # settings.PLAN_TESTING is on; the real plan above stays as it is.
@@ -118,15 +127,16 @@ class User(AbstractUser):
     @property
     def effective_plan(self):
         """The plan that counts right now."""
+        plan = self.plan
         if settings.PLAN_TESTING and self.test_plan:
-            return self.test_plan
-        if self.plan_expires_at is None or self.plan_expires_at > timezone.now():
-            return self.plan
-        return Plan.FREE
+            plan = self.test_plan
+        elif self.plan_expires_at is not None and self.plan_expires_at <= timezone.now():
+            plan = Plan.BASIC
+        return Plan.named(plan) or Plan.BASIC
 
     @property
     def is_paid(self):
-        return self.effective_plan != Plan.FREE
+        return self.effective_plan != Plan.BASIC
 
 
 def child_photo_path(child, filename):

@@ -36,6 +36,7 @@ APP = [
     ('me/children/1/photo', 'post', {'image': 'x'}),
     ('me/children', 'put', {'children': ['A']}),
     ('entries/2026-12-01', 'put', {'note': 'x'}),
+    ('entries/2026-12-01?child=1', 'put', {'note': 'x'}),
     ('favorites', 'post', {'date': '2026-12-01'}),
     ('subscription/verify', 'post', {
         'platform': 'ios', 'product_id': 'x', 'proof': 'x', 'transaction_id': '1',
@@ -58,7 +59,10 @@ PANEL = [
     ('inspirations/1', 'put', {'text': 'x'}),
 ]
 QUERY_VALUES = ['', '²', '-1', '0', '9' * 30, 'x', '2026-13', '0000-01', '9999-12', '2026-1-1', '%00', '#²', '#' + '9' * 30]
-APP_QUERIES = ['entries?month=', 'entries?limit=', 'inspirations?month=']
+APP_QUERIES = [
+    'entries?month=', 'entries?limit=', 'entries?child=', 'inspirations?month=', 'days/2026-12-01?child=',
+    'home?child=', 'gallery?child=', 'gallery?month=', 'gallery?offset=', 'gallery?kind=', 'gallery?search=',
+]
 PANEL_QUERIES = [
     'users?search=', 'users?page=', 'users?limit=', 'payments?sort=', 'regions?language=',
     'inspirations?language=',

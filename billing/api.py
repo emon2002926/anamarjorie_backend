@@ -15,9 +15,10 @@ from .models import StoreSubscription
 from .plans import OFFERED
 
 # Store product id -> backend plan. Keep in sync with the app and the stores.
+# TODO: the products for Silver and Gold, monthly and yearly, once the stores have them.
 PLAN_BY_PRODUCT = {
-    'my_time_monthly': Plan.MONTHLY,
-    'my_time_yearly': Plan.YEARLY,
+    'my_time_monthly': Plan.SILVER,
+    'my_time_yearly': Plan.SILVER,
 }
 
 
@@ -67,7 +68,7 @@ def verify_subscription(request):
             },
         )
         active = not tx['revoked'] and tx['expires_at'] > timezone.now()
-        user.plan = plan if active else Plan.FREE
+        user.plan = plan if active else Plan.BASIC
         user.plan_expires_at = tx['expires_at'] if active else None
         user.save(update_fields=['plan', 'plan_expires_at'])
 
@@ -82,7 +83,7 @@ def change_plan(request):
     """
     if not settings.PLAN_TESTING:
         raise PermissionDenied('Plans cannot be changed yet. You have not been charged.')
-    plan = request.data.get('plan')
+    plan = Plan.named(request.data.get('plan'))
     if plan not in OFFERED:
         raise ValidationError({'detail': 'Unknown plan.'})
     user = request.user

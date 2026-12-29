@@ -13,6 +13,24 @@ from content.models import DEFAULT_LANGUAGE, DailyQuote, InspirationPhoto, Regio
 from .models import DayFavorite, DiaryEntry, UserBackground
 
 
+def give_to_first_child(user):
+    """What was written before the account had a child belongs to the first one."""
+    first = user.children.first()
+    if first is None:
+        return
+    written = user.entries.filter(child=None).exclude(date__in=first.entries.values('date'))
+    dates = list(written.values_list('date', flat=True))
+    if dates:
+        written.update(child=first)
+        # Their hearts go along; the others are of the day's inspiration.
+        user.favorites.filter(child=None, date__in=dates).update(child=first)
+
+
+def hearts(user, **which):
+    """{(child id or None, date)}: None is the heart of the day's inspiration."""
+    return set(DayFavorite.objects.filter(user=user, **which).values_list('child', 'date'))
+
+
 def _pick(items, day):
     if not items:
         return None
@@ -92,52 +110,48 @@ def serialize_media(request, media):
         'id': media.id,
         'kind': media.kind,
         'url': file_url(request, media.file),
+        'seconds': media.seconds,
         **(image_fields(request, media.file, 'photo') if media.kind == 'photo' else {}),
     }
 
 
-def serialize_entry(request, entry, resolver=None, favorite_dates=None):
+def serialize_entry(request, entry, resolver=None, favorites=None):
     resolver = resolver or DayResolver(entry.user, request)
-    if favorite_dates is None:
-        is_favorite = DayFavorite.objects.filter(user=entry.user, date=entry.date).exists()
-    else:
-        is_favorite = entry.date in favorite_dates
+    if favorites is None:
+        favorites = hearts(entry.user, child=entry.child_id, date=entry.date)
     media = list(entry.media.all())
     cover = next((m for m in media if m.kind == 'photo'), None)
     return {
         'id': entry.id,
+        'child_id': entry.child_id,
         'date': entry.date.isoformat(),
         'note': entry.note,
         **image_fields(request, cover.file if cover else None, 'cover'),
         **image_fields(request, resolver.background(entry.date), 'background'),
         'media': [serialize_media(request, m) for m in media],
-        'is_favorite': is_favorite,
+        'is_favorite': (entry.child_id, entry.date) in favorites,
         'updated_at': entry.updated_at.isoformat(),
     }
 
 
-def day_content(user, date, request=None, resolver=None, favorite_dates=None, entries=None, background=None):
-    """[background] replaces the day's own background; a memory of the day keeps its own."""
+def day_content(user, child_id, date, request=None, *, entry, resolver=None, favorites=None, background=None):
+    """One day of the diary of a child, or without [child_id] of the inspiration.
+
+    [background] replaces the day's own background; [entry], the memory of the day,
+    keeps its own."""
     resolver = resolver or DayResolver(user, request)
-    if entries is None:
-        entry = (
-            DiaryEntry.objects.filter(user=user, date=date).prefetch_related('media').first()
-        )
-    else:
-        entry = entries.get(date)
-    if favorite_dates is None:
-        is_favorite = DayFavorite.objects.filter(user=user, date=date).exists()
-    else:
-        is_favorite = date in favorite_dates
+    if favorites is None:
+        favorites = hearts(user, date=date)
     background = background or resolver.background(date)
     banner = resolver.banner(date)
     return {
+        'child_id': child_id,
         'date': date.isoformat(),
         'quote': resolver.quote(date),
         **image_fields(request, background, 'background'),
         **image_fields(request, banner, 'banner'),
-        'is_favorite': is_favorite,
-        'entry': serialize_entry(request, entry, resolver) if entry else None,
+        'is_favorite': (child_id, date) in favorites,
+        'entry': serialize_entry(request, entry, resolver, favorites) if entry else None,
     }
 
 

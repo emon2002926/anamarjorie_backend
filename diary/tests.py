@@ -149,7 +149,7 @@ class DiaryTests(MediaTestCase):
             self.assertIn('eu5', url)
 
     def test_inspiration_photo_wins_over_the_users_own_background(self):
-        self.user.plan = Plan.MONTHLY
+        self.user.plan = Plan.SILVER
         self.user.save()
         UserBackground.objects.create(user=self.user, position=1, image=png('mine1.png'))
         self.assertEqual(self.inspiration_backgrounds()[0], 'mine1')
@@ -173,7 +173,7 @@ class DiaryTests(MediaTestCase):
         self.assertEqual(old['entry']['note'], 'Hola')
 
     def test_paid_user_own_backgrounds_win(self):
-        self.user.plan = Plan.MONTHLY
+        self.user.plan = Plan.SILVER
         self.user.save()
         UserBackground.objects.create(user=self.user, position=3, image=png('mine3.png'))
         day = self.client.get(f'{API}/days/2026-11-03').json()['data']
@@ -183,7 +183,7 @@ class DiaryTests(MediaTestCase):
         res = self.client.post(f'{API}/me/backgrounds', {'position': 1, 'image': png()}, format='multipart')
         self.assertEqual(res.status_code, 403)
 
-    def test_free_plan_media_limits(self):
+    def test_basic_plan_media_limits(self):
         url = f'{API}/entries/2026-11-05/media'
         first = self.client.post(url, {'kind': 'photo', 'file': png('a.png')}, format='multipart')
         self.assertEqual(first.status_code, 201)
@@ -216,7 +216,7 @@ class DiaryTests(MediaTestCase):
         # audio never becomes the memory's cover photo
         self.assertEqual(first.json()['data']['cover_url'], '')
 
-        # the free plan allows one voice memory per day
+        # the Basic plan allows one voice memory per day
         second = self.client.post(url, {'kind': 'audio', 'file': m4a('b.m4a')}, format='multipart')
         self.assertEqual(second.status_code, 403)
         self.assertIn('1 audio per day', second.json()['message'])
@@ -234,7 +234,7 @@ class DiaryTests(MediaTestCase):
         self.assertEqual(again.status_code, 201)
 
     def test_paid_plan_allows_more_photos(self):
-        self.user.plan = Plan.YEARLY
+        self.user.plan = Plan.SILVER
         self.user.save()
         url = f'{API}/entries/2026-11-05/media'
         for i in range(5):
@@ -276,7 +276,7 @@ class DiaryTests(MediaTestCase):
         self.assertEqual(self.month(), [day])
 
     def test_a_memory_stays_while_something_is_left_in_it(self):
-        User.objects.filter(pk=self.user.pk).update(plan=Plan.YEARLY)
+        User.objects.filter(pk=self.user.pk).update(plan=Plan.SILVER)
         self.user.refresh_from_db()
         first, _ = self.add('2026-11-02'), self.add('2026-11-02')
         self.client.delete(f'{API}/media/{first}')

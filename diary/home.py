@@ -5,9 +5,8 @@ from rest_framework.decorators import api_view
 from common.images import image_fields
 from common.responses import ok
 
-from .api import _today
-from .models import DayFavorite, DiaryEntry
-from .services import DayResolver
+from .api import _child_id, _diary, _today
+from .services import DayResolver, hearts
 
 HOME_MEMORIES = 4
 
@@ -24,11 +23,10 @@ def _thumbnail_url(request, field):
 def home(request):
     today = _today(request)
     resolver = DayResolver(request.user, request)
-    entries = list(DiaryEntry.objects.filter(user=request.user).order_by('-date')[:HOME_MEMORIES])
-    favorites = set(
-        DayFavorite.objects.filter(user=request.user, date__in=[e.date for e in entries])
-        .values_list('date', flat=True)
-    )
+    # Only app versions from before children had their own diary show these.
+    child_id = _child_id(request)
+    entries = list(_diary(request.user, child_id)[:HOME_MEMORIES])
+    favorites = hearts(request.user, child=child_id)
     return ok({
         # No image: the app always shows its own bundled banner.
         'feature_card': {
@@ -42,7 +40,7 @@ def home(request):
                 'id': e.id,
                 'date': e.date.isoformat(),
                 'note': e.note,
-                'is_favorite': e.date in favorites,
+                'is_favorite': (child_id, e.date) in favorites,
                 'background_image': _thumbnail_url(request, resolver.background(e.date)),
             }
             for e in entries

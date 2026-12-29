@@ -23,11 +23,13 @@ from accounts.emails import send_reset_code
 from accounts.limits import check_sign_in
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
+from billing.plans import plan_for
 from content.language import normalize_language
 from content.models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 from common.images import image_fields
 from common.parsers import JSONObjectParser
 from common.photos import clean_upload
+from diary.models import EntryMedia
 
 
 class IsPanelAdmin(BasePermission):
@@ -213,7 +215,7 @@ def dashboard_stats(request):
     now = timezone.now()
     today_start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     month_start = today_start.replace(day=1)
-    paying = users.exclude(plan=Plan.FREE).filter(
+    paying = users.exclude(plan=Plan.BASIC).filter(
         Q(plan_expires_at__isnull=True) | Q(plan_expires_at__gt=now)
     )
     revenue = Payment.objects.filter(
@@ -270,7 +272,18 @@ def user_detail(request, user_id):
     if user is None:
         raise NotFound('User not found.')
     payments = Payment.objects.filter(Q(user=user) | Q(user_email__iexact=user.email))
-    return Response({'user': user_row(user), 'payments': [payment_row(p) for p in payments]})
+    files = EntryMedia.objects.filter(entry__user=user)
+    return Response({
+        'user': {
+            **user_row(user),
+            # Only how much there is, never what it is.
+            'children': user.children.count(),
+            'memories': user.entries.count(),
+            'storage_used': files.aggregate(total=Sum('size'))['total'] or 0,
+            'storage_total': plan_for(user)['storage_gb'] * 1024**3,
+        },
+        'payments': [payment_row(p) for p in payments],
+    })
 
 
 # ── payments ─────────────────────────────────────────────────────────────────

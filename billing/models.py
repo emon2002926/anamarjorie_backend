@@ -1,8 +1,6 @@
 from django.conf import settings
 from django.db import models
 
-from accounts.models import Plan
-
 
 class Payment(models.Model):
     class Status(models.TextChoices):
@@ -16,7 +14,8 @@ class Payment(models.Model):
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='payments'
     )
     user_email = models.EmailField(help_text='Kept when the user is deleted.')
-    plan = models.CharField(max_length=10, choices=Plan.choices)
+    # Its name when it was paid for: plans can be renamed later.
+    plan = models.CharField(max_length=10)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PAID)
     payment_method = models.CharField(max_length=40, default='Card')

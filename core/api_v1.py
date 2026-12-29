@@ -6,6 +6,7 @@ from accounts import api as accounts
 from billing import api as billing
 from content import api as content
 from diary import api as diary
+from diary.gallery import gallery
 from diary.home import home
 
 urlpatterns = [
@@ -45,6 +46,7 @@ urlpatterns = [
     path('entries/<str:date>', diary.entry),
     path('entries/<str:date>/media', diary.add_media),
     path('media/<int:media_id>', diary.delete_media),
+    path('gallery', gallery),
     # Favorites
     path('favorites', diary.favorites),
     path('favorites/<str:date>', diary.remove_favorite),

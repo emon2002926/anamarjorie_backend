@@ -10,7 +10,7 @@ class EntryMediaInline(admin.TabularInline):
 
 @admin.register(DiaryEntry)
 class DiaryEntryAdmin(admin.ModelAdmin):
-    list_display = ['user', 'date', 'region', 'updated_at']
+    list_display = ['user', 'child', 'date', 'region', 'updated_at']
     list_filter = ['region']
     search_fields = ['user__email']
     date_hierarchy = 'date'
@@ -19,7 +19,7 @@ class DiaryEntryAdmin(admin.ModelAdmin):
 
 @admin.register(DayFavorite)
 class DayFavoriteAdmin(admin.ModelAdmin):
-    list_display = ['user', 'date']
+    list_display = ['user', 'child', 'date']
     search_fields = ['user__email']
 
 

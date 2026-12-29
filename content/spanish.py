@@ -16,16 +16,16 @@ FAQS_ES = {
         'Diario de Mamá es un espacio privado para guardar tu camino en la maternidad. Escribe una nota cada día y añade fotos, videos y grabaciones de voz, todo en una hermosa página de diario.'),
     'How do I write a memory?': (
         '¿Cómo escribo un recuerdo?',
-        'Toca el botón + de la barra inferior para abrir la página de hoy, o abre cualquier día desde la pestaña Recuerdos. Escribe tu nota y añade fotos, videos o audio con los botones de la parte inferior de la página. Todo se guarda solo.'),
+        'En Inicio, toca a tu hijo o hija para abrir sus recuerdos. Toca Añadir recuerdo para abrir la página de hoy, o toca el mes para abrir cualquier otro día en el calendario. Escribe tu nota y añade fotos, videos o audio con los botones de la parte inferior de la página. Todo se guarda solo.'),
     'Can I add more than one child?': (
         '¿Puedo añadir más de un hijo o hija?',
-        'Sí. Ve a Perfil → Hijos y añade todos los que quieras.'),
+        'Sí. Ve a Perfil → Hijos para añadirlo. Cuántos hijos puedes tener depende de tu plan, que encuentras en Perfil → Suscripción. Cada hijo tiene sus propios recuerdos.'),
     'Can I add photos, videos, and audio to a memory?': (
         '¿Puedo añadir fotos, videos y audio a un recuerdo?',
         'Sí. Cada plan tiene un límite diario de fotos, videos y grabaciones de voz. Los botones de la parte inferior de la página de un recuerdo muestran cuántos has usado. Ve a Perfil → Suscripción para ver qué incluye cada plan.'),
     'How do I record a voice memory?': (
         '¿Cómo grabo una nota de voz?',
-        'En la página de un recuerdo, toca AUDIO, permite el acceso al micrófono y toca el botón del micrófono para empezar y el de detener para terminar. Puedes escucharla, repetirla o añadirla a tu recuerdo. Las grabaciones pueden durar hasta 5 minutos.'),
+        'En la página de un recuerdo, toca AUDIO, permite el acceso al micrófono y toca el botón del micrófono para empezar y el de detener para terminar. Puedes escucharla, repetirla o añadirla a tu recuerdo. La duración máxima depende de tu plan: la ves antes de empezar.'),
     'How do I remove a photo, video, or recording?': (
         '¿Cómo elimino una foto, un video o una grabación?',
         'Mantén presionado el elemento en la página del recuerdo y confirma que quieres quitarlo.'),

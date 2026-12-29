@@ -68,10 +68,11 @@ class Command(BaseCommand):
             samples = [(d, NOTE_POOL[(d + month) % len(NOTE_POOL)], i % 3 == 0)
                        for i, d in enumerate(days)]
         made = 0
+        child = user.children.first()
         for i, (day, note, with_photo) in enumerate(samples):
             date = dt.date(year, month, day)
             entry, created = DiaryEntry.objects.update_or_create(
-                user=user, date=date,
+                user=user, child=child, date=date,
                 defaults={'note': note, 'region_id': user.region_id},
             )
             made += created

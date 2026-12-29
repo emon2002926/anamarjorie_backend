@@ -1,108 +1,54 @@
-"""Fixed subscription plans. Prices and limits are placeholders until the
-client confirms them — change them here only: the app shows what is set here.
-Older app versions show `features` as it is, so keep its numbers the same as the
-limits."""
+"""The subscription plans, as the client set them in December 2026. Change prices
+and limits here only: the app shows what is set here. Everything "a day" counts for
+each child."""
 
 from accounts.models import Plan
 
+
+def _plan(plan, price, price_year, *, children, photos, videos, audio, video_minutes, audio_minutes, storage_gb):
+    paid = price > 0
+    return {
+        'id': plan.value,
+        'name': plan.label,
+        'price': price,
+        'price_year': price_year,
+        'currency': 'USD',
+        'interval': 'month' if paid else None,
+        'max_children': children,  # None: as many as they like
+        'max_photos': photos,
+        'max_videos': videos,
+        'max_audio': audio,
+        'max_video_seconds': video_minutes * 60,
+        'max_audio_seconds': audio_minutes * 60,
+        'storage_gb': storage_gb,
+        'own_backgrounds': paid,
+        # Only the first app versions show these. Later ones write their own from the limits.
+        'features': [
+            _up_to(photos, 'photo'),
+            *([_up_to(videos, 'video')] if videos else []),
+            _up_to(audio, 'voice recording'),
+        ],
+    }
+
+
+def _up_to(count, noun):
+    return f'1 {noun} per day' if count == 1 else f'Up to {count} {noun}s per day'
+
+
 PLANS = {
-    Plan.FREE: {
-        'id': Plan.FREE.value,
-        'name': 'Free',
-        'price': 0,
-        'currency': 'USD',
-        'interval': None,
-        'max_photos': 1,
-        'max_videos': 0,
-        'max_audio': 1,
-        'own_backgrounds': False,
-        'features': [
-            'One diary page every day',
-            '1 photo per day',
-            '1 voice recording per day',
-            'Daily inspiration from your region',
-        ],
-    },
-    Plan.STANDARD: {
-        'id': Plan.STANDARD.value,
-        'name': 'Standard',
-        'price': 2.99,
-        'currency': 'USD',
-        'interval': 'month',
-        'max_photos': 3,
-        'max_videos': 0,
-        'max_audio': 1,
-        'own_backgrounds': True,
-        'features': [
-            'Up to 3 photos per day',
-            '1 voice recording per day',
-        ],
-    },
-    Plan.PREMIUM: {
-        'id': Plan.PREMIUM.value,
-        'name': 'Premium',
-        'price': 4.99,
-        'currency': 'USD',
-        'interval': 'month',
-        'max_photos': 5,
-        'max_videos': 1,
-        'max_audio': 1,
-        'own_backgrounds': True,
-        'features': [
-            'Up to 5 photos per day',
-            '1 video and 1 voice recording per day',
-        ],
-    },
-    Plan.PRO: {
-        'id': Plan.PRO.value,
-        'name': 'Pro',
-        'price': 9.99,
-        'currency': 'USD',
-        'interval': 'month',
-        'max_photos': 10,
-        'max_videos': 3,
-        'max_audio': 3,
-        'own_backgrounds': True,
-        'features': [
-            'Up to 10 photos per day',
-            '3 videos and 3 voice recordings per day',
-        ],
-    },
-    Plan.MONTHLY: {
-        'id': Plan.MONTHLY.value,
-        'name': 'Monthly',
-        'price': 4.99,
-        'currency': 'USD',
-        'interval': 'month',
-        'max_photos': 5,
-        'max_videos': 1,
-        'max_audio': 1,
-        'own_backgrounds': True,
-        'features': [
-            'Up to 5 photos per day',
-            '1 video and 1 voice recording per day',
-        ],
-    },
-    Plan.YEARLY: {
-        'id': Plan.YEARLY.value,
-        'name': 'Yearly',
-        'price': 49.99,
-        'currency': 'USD',
-        'interval': 'year',
-        'max_photos': 5,
-        'max_videos': 1,
-        'max_audio': 1,
-        'own_backgrounds': True,
-        'features': [
-            'Everything in Monthly',
-            'Two months free compared to monthly',
-        ],
-    },
+    Plan.BASIC: _plan(
+        Plan.BASIC, 0, 0, children=1, photos=1, videos=0, audio=1,
+        video_minutes=0, audio_minutes=1, storage_gb=1),
+    Plan.SILVER: _plan(
+        Plan.SILVER, 3.99, 29.99, children=3, photos=5, videos=1, audio=5,
+        video_minutes=1, audio_minutes=5, storage_gb=20),
+    Plan.GOLD: _plan(
+        Plan.GOLD, 6.99, 49.99, children=None, photos=20, videos=5, audio=10,
+        video_minutes=3, audio_minutes=10, storage_gb=100),
 }
 
-# What people can choose from, smallest first. Monthly and Yearly are only for
-# accounts that still have them.
-OFFERED = [Plan.FREE, Plan.STANDARD, Plan.PREMIUM, Plan.PRO]
+# What people can choose from, smallest first.
+OFFERED = [Plan.BASIC, Plan.SILVER, Plan.GOLD]
 
 
 def plan_for(user):
@@ -110,4 +56,10 @@ def plan_for(user):
 
 
 def media_limit(user, kind):
+    """How many files of [kind] a child can have on one day."""
     return plan_for(user)[f'max_{"audio" if kind == "audio" else kind + "s"}']
+
+
+def longest(user, kind):
+    """How many seconds a video or recording can last."""
+    return plan_for(user)[f'max_{kind}_seconds']

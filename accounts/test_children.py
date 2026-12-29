@@ -10,14 +10,14 @@ from common.images import directory
 from common.test_photos import SAID, photo
 from common.testing import MediaTestCase, png
 
-from .models import Child, User
+from .models import Child, Plan, User
 
 URL = '/api/v1/me/children'
 
 
 class ChildrenTests(MediaTestCase):
     def setUp(self):
-        self.user = User.objects.create_user('ana@example.com', 'long-pass-91')
+        self.user = User.objects.create_user('ana@example.com', 'long-pass-91', plan=Plan.GOLD)
         self.client.force_authenticate(self.user)
 
     def add(self, name='Sophia', **fields):

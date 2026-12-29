@@ -5,14 +5,17 @@ from django.db import transaction
 from django.db.models import Max
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
-from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
+from rest_framework.exceptions import AuthenticationFailed, NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from billing.plans import plan_for
+from common.i18n import tr
 from common.photos import clean_upload
 from common.responses import created, ok
+from diary.services import give_to_first_child
 
 from .authentication import check_session
 from .emails import send_reset_code, send_signup_code
@@ -185,9 +188,21 @@ def upload_avatar(request):
     return ok(user_payload(user, request), 'Profile photo updated.')
 
 
+def _check_room(user, adding=1):
+    """Children who are there already always stay, also when the plan got smaller."""
+    plan = plan_for(user)
+    most = plan['max_children']
+    if most is not None and user.children.count() + adding > most:
+        raise PermissionDenied(tr(
+            'The {plan} plan includes {limit} {noun}. With a bigger plan you can add more.',
+            plan=plan['name'], limit=most, noun='child' if most == 1 else 'children',
+        ))
+
+
 def _save_names(user, names):
     """App versions that know only names send the whole list. A child keeps its
-    photo and birthday: it is found by its name, or by its place when it was renamed."""
+    photo and birthday: it is found by its name, or by its place when it was renamed.
+    One with memories is never removed like this: those versions say they are kept."""
     before = list(user.children.all())
     left = {child.id: child for child in before}
     found = {}
@@ -199,11 +214,17 @@ def _save_names(user, names):
         for i, child in enumerate(before):
             if i not in found and child.id in left:
                 found[i] = left.pop(child.id)
-    user.children.filter(id__in=left).delete()
+    user.children.filter(id__in=left, entries=None).delete()
+    if len(found) < len(names):
+        _check_room(user, len(names) - len(found))
     for i, name in enumerate(names):
         child = found.get(i) or Child(user=user)
         child.name, child.order = name, i
         child.save(update_fields=['name', 'order'] if child.pk else None)
+    for i, child in enumerate(user.children.filter(id__in=left), start=len(names)):
+        child.order = i
+        child.save(update_fields=['order'])
+    give_to_first_child(user)
 
 
 @api_view(['GET', 'POST', 'PUT'])
@@ -213,10 +234,12 @@ def children(request):
         serializer = ChildSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
+            _check_room(user)
             last = user.children.aggregate(last=Max('order'))['last']
             child = Child.objects.create(
                 user=user, order=0 if last is None else last + 1, **serializer.validated_data
             )
+            give_to_first_child(user)
         return created(child_payload(child, request), 'Child added.')
     if request.method == 'PUT':
         names = request.data.get('children')
@@ -237,10 +260,15 @@ def _own_child(request, child_id):
     return child
 
 
-@api_view(['PATCH', 'DELETE'])
+@api_view(['GET', 'PATCH', 'DELETE'])
 def child_detail(request, child_id):
     child = _own_child(request, child_id)
+    if request.method == 'GET':
+        # The app says how many memories go with the child before it removes one.
+        return ok({**child_payload(child, request), 'memories': child.entries.count()})
     if request.method == 'DELETE':
+        if child.entries.exists() and request.query_params.get('memories') != 'delete':
+            raise ValidationError({'detail': 'This child has memories. Update the app to remove them together.'})
         child.delete()
         return ok(None, 'Child removed.')
     serializer = ChildSerializer(child, data=request.data, partial=True)

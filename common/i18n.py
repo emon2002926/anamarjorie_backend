@@ -52,9 +52,13 @@ SPANISH = {
     'Child added.': 'Hijo añadido.',
     'Child saved.': 'Datos guardados.',
     'Child removed.': 'Hijo eliminado.',
+    'This child has memories. Update the app to remove them together.':
+        'Este hijo tiene recuerdos. Actualiza la aplicación para eliminarlos juntos.',
     'Child not found.': 'No encontramos a este hijo.',
     'It cannot be in the future.': 'No puede ser una fecha futura.',
     'Photo updated.': 'Foto actualizada.',
+    'The {plan} plan includes {limit} {noun}. With a bigger plan you can add more.':
+        'El plan {plan} incluye {limit} {noun}. Con un plan más grande puedes añadir más.',
     # Days, memories and files
     'Use a date like 2026-12-07.': 'Usa una fecha como 2026-12-07.',
     'Use a month like 2026-12.': 'Usa un mes como 2026-12.',
@@ -72,6 +76,8 @@ SPANISH = {
     '{kind} memories are not included in the {plan} plan.':
         'Los recuerdos en {kind} no están incluidos en el plan {plan}.',
     'The {plan} plan allows {limit} {noun} per day.': 'El plan {plan} permite {limit} {noun} por día.',
+    'The {plan} plan allows {noun} of up to {minutes} min.':
+        'El plan {plan} permite {noun} de hasta {minutes} min.',
     'Added to your memory.': 'Añadido a tu recuerdo.',
     'Media not found.': 'No encontramos ese archivo.',
     'Removed.': 'Eliminado.',
@@ -128,7 +134,8 @@ SPANISH = {
     # Words used inside the texts above
     'Photo': 'foto', 'Video': 'video', 'Audio': 'audio',
     'photo': 'foto', 'photos': 'fotos', 'videos': 'videos', 'audios': 'audios',
-    'Free': 'Gratis', 'Standard': 'Estándar', 'Monthly': 'Mensual', 'Yearly': 'Anual',
+    'recordings': 'grabaciones', 'child': 'hijo', 'children': 'hijos',
+    'Basic': 'Básico', 'Silver': 'Plata', 'Gold': 'Oro',
     # Field names in front of an error ("Email: …")
     'Email': 'Correo electrónico',
     'Password': 'Contraseña',

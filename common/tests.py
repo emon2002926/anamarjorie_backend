@@ -49,9 +49,9 @@ class SpanishApiTests(MediaTestCase):
         url = f'{API}/entries/2026-11-05/media'
         self.client.post(url, {'kind': 'photo', 'file': png('a.png')}, format='multipart', **ES)
         second = self.client.post(url, {'kind': 'photo', 'file': png('b.png')}, format='multipart', **ES)
-        self.assertEqual(self.message(second), 'El plan Gratis permite 1 foto por día.')
+        self.assertEqual(self.message(second), 'El plan Básico permite 1 foto por día.')
         video = self.client.post(url, {'kind': 'video', 'file': png('c.mp4')}, format='multipart', **ES)
-        self.assertEqual(self.message(video), 'Los recuerdos en video no están incluidos en el plan Gratis.')
+        self.assertEqual(self.message(video), 'Los recuerdos en video no están incluidos en el plan Básico.')
 
     def test_region_names_and_faqs(self):
         Faq.objects.create(question='Why?', answer='Because.', question_es='¿Por qué?', answer_es='Porque sí.')

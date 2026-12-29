@@ -1,6 +1,7 @@
 """Mobile API — daily pages, diary entries, media, favorites, own backgrounds."""
 
 import datetime as dt
+import math
 
 from django.conf import settings
 from django.db import transaction
@@ -9,14 +10,15 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 
-from billing.plans import media_limit, plan_for
+from billing.plans import longest, media_limit, plan_for
 from common.i18n import tr
 from common.images import image_fields
+from common.media_length import seconds_of
 from common.photos import clean_upload
 from common.responses import created, ok
 
 from .models import DayFavorite, DiaryEntry, EntryMedia, UserBackground
-from .services import DayResolver, day_content, month_bounds, serialize_entry
+from .services import DayResolver, day_content, hearts, month_bounds, serialize_entry
 
 MEDIA_TYPES = {
     EntryMedia.Kind.PHOTO: ('image/',),
@@ -30,6 +32,9 @@ MEDIA_EXTENSIONS = {
 }
 
 MAX_ENTRIES = 1000
+
+# A phone stops a recording a moment after the limit.
+LENGTH_TOLERANCE = 2
 
 
 def _today(request):
@@ -59,19 +64,40 @@ def _parse_month(request):
         raise ValidationError({'detail': 'Use a month like 2026-12.'}) from exc
 
 
-def _entries_by_date(user, first, last):
-    qs = DiaryEntry.objects.filter(user=user, date__range=(first, last)).prefetch_related('media')
-    return {e.date: e for e in qs}
+def _child_id(request):
+    """Whose diary the request is about (?child=5).
+
+    App versions from before children had their own diary don't say it: they show the
+    one of the first child, or for an account without children what waits for the first."""
+    wanted = request.query_params.get('child')
+    children = request.user.children.values_list('id', flat=True)
+    if wanted is None:
+        return children.first()
+    child_id = children.filter(id=int(wanted)).first() if wanted.isdecimal() else None
+    if child_id is None:
+        raise NotFound('Child not found.')
+    return child_id
+
+
+def _diary(user, child_id):
+    """The memories of one child."""
+    return DiaryEntry.objects.filter(user=user, child=child_id).prefetch_related('media')
+
+
+def _day(request, date):
+    child_id = _child_id(request)
+    entry = _diary(request.user, child_id).filter(date=date).first()
+    return ok(day_content(request.user, child_id, date, request, entry=entry))
 
 
 @api_view(['GET'])
 def today(request):
-    return ok(day_content(request.user, _today(request), request))
+    return _day(request, _today(request))
 
 
 @api_view(['GET'])
 def day(request, date):
-    return ok(day_content(request.user, _parse_date(request, date), request))
+    return _day(request, _parse_date(request, date))
 
 
 @api_view(['GET'])
@@ -82,13 +108,11 @@ def inspirations(request):
     if last < first:
         return ok([])
     resolver = DayResolver(user, request)
-    entries = _entries_by_date(user, first, last)
-    favorites = set(
-        DayFavorite.objects.filter(user=user, date__range=(first, last)).values_list('date', flat=True)
-    )
+    entries = {e.date: e for e in _diary(user, _child_id(request)).filter(date__range=(first, last))}
+    favorites = hearts(user, date__range=(first, last))
     days = [last - dt.timedelta(days=i) for i in range((last - first).days + 1)]
     data = [
-        day_content(user, d, request, resolver=resolver, favorite_dates=favorites, entries=entries,
+        day_content(user, None, d, request, entry=entries.get(d), resolver=resolver, favorites=favorites,
                     background=resolver.inspiration_background(d))
         for d in days
     ]
@@ -100,28 +124,33 @@ def entries(request):
     user = request.user
     first, last = _parse_month(request)
     resolver = DayResolver(user, request)
-    qs = DiaryEntry.objects.filter(user=user, date__range=(first, last)).prefetch_related('media')
+    child_id = _child_id(request)
+    qs = _diary(user, child_id)
     limit = request.query_params.get('limit')
     if limit and limit.isdecimal():
-        qs = DiaryEntry.objects.filter(user=user).prefetch_related('media')[: min(int(limit), MAX_ENTRIES)]
-    favorites = set(DayFavorite.objects.filter(user=user).values_list('date', flat=True))
-    return ok([serialize_entry(request, e, resolver, favorite_dates=favorites) for e in qs])
+        qs = qs[: min(int(limit), MAX_ENTRIES)]
+    else:
+        qs = qs.filter(date__range=(first, last))
+    favorites = hearts(user, child=child_id)
+    return ok([serialize_entry(request, e, resolver, favorites) for e in qs])
 
 
 @api_view(['GET', 'PUT'])
 def entry(request, date):
     user = request.user
     date = _parse_date(request, date)
+    child_id = _child_id(request)
     if request.method == 'PUT':
         note = request.data.get('note', '')
         if not isinstance(note, str):
             raise ValidationError({'note': 'Note must be text.'})
-        if not note.strip() and not EntryMedia.objects.filter(entry__user=user, entry__date=date).exists():
+        known = _diary(user, child_id).filter(date=date)
+        if not note.strip() and not EntryMedia.objects.filter(entry__in=known).exists():
             # Nothing would be left in this memory.
-            DiaryEntry.objects.filter(user=user, date=date).delete()
-            return ok(_empty_entry(request, date), 'Removed.')
+            known.delete()
+            return ok(_empty_entry(request, child_id, date), 'Removed.')
         obj, was_created = DiaryEntry.objects.get_or_create(
-            user=user, date=date, defaults={'note': note, 'region': user.region}
+            user=user, child_id=child_id, date=date, defaults={'note': note, 'region': user.region}
         )
         if not was_created:
             obj.note = note
@@ -129,19 +158,19 @@ def entry(request, date):
         payload = serialize_entry(request, obj)
         return created(payload, 'Memory saved.') if was_created else ok(payload, 'Memory saved.')
 
-    obj = DiaryEntry.objects.filter(user=user, date=date).prefetch_related('media').first()
+    obj = _diary(user, child_id).filter(date=date).first()
     if obj is None:
         raise NotFound('No memory saved for this day yet.')
     return ok(serialize_entry(request, obj))
 
 
-def _empty_entry(request, date):
+def _empty_entry(request, child_id, date):
     """What the app gets for a day that has no memory any more."""
     background = DayResolver(request.user, request).background(date)
     return {
-        'id': None, 'date': date.isoformat(), 'note': '', 'media': [],
+        'id': None, 'child_id': child_id, 'date': date.isoformat(), 'note': '', 'media': [],
         **image_fields(request, None, 'cover'), **image_fields(request, background, 'background'),
-        'is_favorite': DayFavorite.objects.filter(user=request.user, date=date).exists(),
+        'is_favorite': (child_id, date) in hearts(request.user, date=date),
         'updated_at': None,
     }
 
@@ -164,6 +193,29 @@ def _checked_upload(upload, kind):
     return clean_upload(upload) if kind == EntryMedia.Kind.PHOTO else upload
 
 
+def _checked_length(request, file, kind):
+    """How many seconds [file] lasts, if the plan allows that."""
+    said = request.data.get('seconds')
+    try:
+        seconds = seconds_of(file) or float(said or 0)
+    except ValueError:
+        seconds = 0
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    # App versions from before the lengths don't say one, record 5 minutes on every
+    # plan, and lose what is refused. They are let through while plans are tested.
+    if said is None and settings.PLAN_TESTING:
+        return seconds
+    most = longest(request.user, kind)
+    if seconds > most + LENGTH_TOLERANCE:
+        raise PermissionDenied(tr(
+            'The {plan} plan allows {noun} of up to {minutes} min.',
+            plan=plan_for(request.user)['name'], minutes=most // 60,
+            noun='videos' if kind == EntryMedia.Kind.VIDEO else 'recordings',
+        ))
+    return seconds
+
+
 @api_view(['POST'])
 @parser_classes([MultiPartParser, FormParser])
 def add_media(request, date):
@@ -176,11 +228,12 @@ def add_media(request, date):
     if upload is None:
         raise ValidationError({'detail': 'Please choose a file.'})
 
+    child_id = _child_id(request)
     limit = media_limit(user, kind)
     plan_name = plan_for(user)['name']
     with transaction.atomic():
         obj, _ = DiaryEntry.objects.get_or_create(
-            user=user, date=date, defaults={'region': user.region}
+            user=user, child_id=child_id, date=date, defaults={'region': user.region}
         )
         used = obj.media.filter(kind=kind).count()
         if limit == 0:
@@ -193,7 +246,10 @@ def add_media(request, date):
                 'The {plan} plan allows {limit} {noun} per day.', plan=plan_name, limit=limit, noun=noun,
             ))
         file = _checked_upload(upload, kind)
-        EntryMedia.objects.create(entry=obj, kind=kind, file=file, order=obj.media.count())
+        EntryMedia.objects.create(
+            entry=obj, kind=kind, file=file, order=obj.media.count(), size=file.size,
+            seconds=None if kind == EntryMedia.Kind.PHOTO else _checked_length(request, file, kind),
+        )
     obj.save(update_fields=['updated_at'])
     return created(serialize_entry(request, obj), 'Added to your memory.')
 
@@ -212,24 +268,38 @@ def delete_media(request, media_id):
     return ok(payload, 'Removed.')
 
 
+def _hearted(request, date):
+    """Whose heart it is on [date]: ?child=5 the memory of that child, ?child= (empty)
+    the day's inspiration. Older app versions have one heart for both: it is on the
+    memory if there is one."""
+    if request.query_params.get('child') == '':
+        return None
+    child_id = _child_id(request)
+    if 'child' in request.query_params or _diary(request.user, child_id).filter(date=date).exists():
+        return child_id
+    return None
+
+
 @api_view(['GET', 'POST'])
 def favorites(request):
     user = request.user
     if request.method == 'POST':
         date = _parse_date(request, request.data.get('date', ''))
-        DayFavorite.objects.get_or_create(user=user, date=date)
-        return created(day_content(user, date, request), 'Added to favorites.')
+        child_id = _hearted(request, date)
+        DayFavorite.objects.get_or_create(user=user, child_id=child_id, date=date)
+        entry = _diary(user, child_id).filter(date=date).first() if child_id else None
+        return created(day_content(user, child_id, date, request, entry=entry), 'Added to favorites.')
 
     resolver = DayResolver(user, request)
-    fav_dates = list(DayFavorite.objects.filter(user=user).values_list('date', flat=True))
-    entries_map = {
-        e.date: e
-        for e in DiaryEntry.objects.filter(user=user, date__in=fav_dates).prefetch_related('media')
+    found = list(DayFavorite.objects.filter(user=user).values_list('child', 'date'))
+    entries = {
+        (e.child_id, e.date): e
+        for e in DiaryEntry.objects.filter(user=user, date__in={date for _, date in found}).prefetch_related('media')
     }
-    fav_set = set(fav_dates)
     data = [
-        day_content(user, d, request, resolver=resolver, favorite_dates=fav_set, entries=entries_map)
-        for d in fav_dates
+        day_content(user, child_id, date, request, entry=entries.get((child_id, date)), resolver=resolver,
+                    favorites=set(found))
+        for child_id, date in found
     ]
     return ok(data)
 
@@ -237,7 +307,7 @@ def favorites(request):
 @api_view(['DELETE'])
 def remove_favorite(request, date):
     date = _parse_date(request, date, allow_future=True)
-    DayFavorite.objects.filter(user=request.user, date=date).delete()
+    DayFavorite.objects.filter(user=request.user, child=_hearted(request, date), date=date).delete()
     return ok(None, 'Removed from favorites.')
 
 

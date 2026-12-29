@@ -7,7 +7,7 @@ from django.test import override_settings
 from common.testing import MediaTestCase
 from content.models import Region
 
-from .models import PasswordResetCode, User
+from .models import PasswordResetCode, Plan, User
 
 API = '/api/v1'
 
@@ -73,7 +73,7 @@ class AuthFlowTests(MediaTestCase):
         user = body['data']['user']
         self.assertEqual(user['region']['name'], 'Europe')
         self.assertEqual([c['name'] for c in user['children']], ['Lucía', 'Mateo'])
-        self.assertEqual(user['plan']['id'], 'Free')
+        self.assertEqual(user['plan']['id'], 'Basic')
 
     def test_duplicate_email_rejected_with_message(self):
         self.register()
@@ -139,6 +139,7 @@ class AuthFlowTests(MediaTestCase):
                                               'notifications_enabled': True}, format='json')
         self.assertEqual(res.json()['data']['region']['name'], 'Asia')
 
+        User.objects.update(plan=Plan.SILVER)
         res = self.client.put(f'{API}/me/children', {'children': ['Uno', 'Dos', 'Tres']}, format='json')
         self.assertEqual(len(res.json()['data']), 3)
 
