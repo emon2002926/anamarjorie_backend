@@ -262,6 +262,36 @@ class RegionPhotoApiTests(MediaTestCase):
         self.assertEqual(self.client.delete(f'{base}/2?language=es').status_code, 200)
         self.assertEqual(len(self.client.get(base).json()['photos']), 1)  # English untouched
 
+    def test_the_part_of_a_photo_that_phones_show(self):
+        self.user.region = self.region
+        self.user.save()
+        for folder, page in [('photos', 'days/2026-11-05'), ('inspiration-photos', 'inspirations?month=2026-11')]:
+            url = f'{API}/regions/{self.region.id}/{folder}/5'
+
+            def shown():
+                self.client.force_authenticate(self.user)
+                data = self.client.get(f'/api/v1/{page}').json()['data']
+                self.client.force_authenticate(self.admin)
+                return (data if isinstance(data, dict) else data[-5])['background_focus']
+
+            def choose(focus):
+                return self.client.patch(url, {'focus': focus}, format='json')
+
+            self.client.force_authenticate(self.admin)
+            self.assertEqual(choose([0, 0]).status_code, 404)
+            added = self.client.put(url, {'image': png()}, format='multipart').json()['photo']
+            self.assertEqual((added['focus'], shown()), ([0.5, 0.5], [0.5, 0.5]))
+            self.assertEqual(choose([0.2, 1]).json()['photo'], {**added, 'focus': [0.2, 1]})
+            self.assertEqual(shown(), [0.2, 1])
+            for bad in (None, 0.5, [], [0.5], [0.5, 1.1], [-0.1, 0], ['0.5', 0], [True, 0], [0, 0, 0]):
+                self.assertEqual(choose(bad).status_code, 400, bad)
+            self.assertEqual(shown(), [0.2, 1])
+            # Another photo starts in the middle again.
+            self.client.put(url, {'image': png('b.png')}, format='multipart')
+            self.assertEqual(shown(), [0.5, 0.5])
+            self.client.force_authenticate(self.user)
+            self.assertEqual(choose([0, 0]).status_code, 403)
+
     def test_rejects_bad_day_and_non_image(self):
         self.client.force_authenticate(self.admin)
         base = f'{API}/regions/{self.region.id}/photos'

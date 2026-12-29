@@ -32,7 +32,7 @@ class ImageTests(MediaTestCase):
         fields = image_fields(None, row.image)
         self.assertEqual(fields['image_url'], row.image.url)
         self.assertEqual(Path(row.image.path).read_bytes(), data)
-        for key, width in [('thumbnail', 480), ('display', 1080)]:
+        for key, width in [('thumbnail', 480), ('display', 1280)]:
             url = fields[f'image_{key}_url']
             self.assertTrue(url.endswith('.webp'))
             response = self.client.get(url)
@@ -53,6 +53,28 @@ class ImageTests(MediaTestCase):
             row.image.delete(save=False)
             row.delete()
         self.assertFalse(folder.exists())
+
+    def test_backgrounds_stay_sharp_on_a_whole_screen(self):
+        """A phone shows 1290 × 2796 pixels. What is smaller is never made smaller still."""
+        for size, expected in [
+            ((6000, 4000), (4194, 2796)), ((3000, 6000), (1398, 2796)), ((1500, 6000), (1290, 5160)),
+            ((1024, 1536), (1024, 1536)),
+        ]:
+            buf = BytesIO()
+            Image.effect_noise(size, 40).convert('RGB').save(buf, 'JPEG', quality=95)
+            file = SimpleUploadedFile('big.jpg', buf.getvalue(), 'image/jpeg')
+            row = RegionPhoto.objects.create(region=self.region, position=size[0] % 31, image=file)
+            generate(row.image, 'background')
+            [copy] = directory(row.image.name).glob('v2-*/display.webp')
+            with Image.open(copy) as image:
+                self.assertEqual(image.size, expected)
+
+    def test_copies_of_an_earlier_version_are_replaced(self):
+        row = RegionPhoto.objects.create(region=self.region, position=1, image=upload('green'))
+        old = directory(row.image.name) / 'v1-abc-1'
+        old.mkdir(parents=True)
+        generate(row.image, 'background')
+        self.assertEqual([p.name[:3] for p in directory(row.image.name).iterdir()], ['v2-'])
 
     def test_backfill_and_rollback(self):
         row = RegionPhoto.objects.create(region=self.region, position=1, image=upload('green'))

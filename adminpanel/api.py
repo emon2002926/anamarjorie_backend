@@ -23,13 +23,12 @@ from accounts.emails import send_reset_code
 from accounts.limits import check_sign_in
 from accounts.models import PasswordResetCode, Plan, User
 from billing.models import Payment
-from billing.plans import plan_for
+from billing.plans import storage
 from content.language import normalize_language
 from content.models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 from common.images import image_fields
 from common.parsers import JSONObjectParser
 from common.photos import clean_upload
-from diary.models import EntryMedia
 
 
 class IsPanelAdmin(BasePermission):
@@ -272,15 +271,15 @@ def user_detail(request, user_id):
     if user is None:
         raise NotFound('User not found.')
     payments = Payment.objects.filter(Q(user=user) | Q(user_email__iexact=user.email))
-    files = EntryMedia.objects.filter(entry__user=user)
+    space = storage(user)
     return Response({
         'user': {
             **user_row(user),
             # Only how much there is, never what it is.
             'children': user.children.count(),
             'memories': user.entries.count(),
-            'storage_used': files.aggregate(total=Sum('size'))['total'] or 0,
-            'storage_total': plan_for(user)['storage_gb'] * 1024**3,
+            'storage_used': space['used'],
+            'storage_total': space['total'],
         },
         'payments': [payment_row(p) for p in payments],
     })
@@ -446,7 +445,10 @@ def _language(request):
 
 
 def _photo_row(request, photo):
-    return {'id': photo.id, 'position': photo.position, **image_fields(request, photo.image, 'image')}
+    return {
+        'id': photo.id, 'position': photo.position, 'focus': [photo.focus_x, photo.focus_y],
+        **image_fields(request, photo.image, 'image'),
+    }
 
 
 @admin_api(['GET'])
@@ -473,8 +475,16 @@ def _list_photos(request, model, region_id):
     })
 
 
+def _share(value):
+    """A number from 0 to 1."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        raise ValidationError('Choose a part of the photo.')
+    return value
+
+
 def _change_photo(request, model, region_id, position):
-    """PUT sets or replaces the photo of a day; DELETE removes it."""
+    """PUT sets or replaces the photo of a day; PATCH {focus: [x, y]} chooses the part
+    of it that phones show; DELETE removes it."""
     region = _get_region(region_id)
     _check_day(position)
     language = _language(request)
@@ -487,6 +497,16 @@ def _change_photo(request, model, region_id, position):
         photo.delete()
         return Response({'ok': True})
 
+    if request.method == 'PATCH':
+        if photo is None:
+            raise NotFound('There is no background for this day.')
+        focus = request.data.get('focus')
+        if not isinstance(focus, list) or len(focus) != 2:
+            raise ValidationError('Choose a part of the photo.')
+        photo.focus_x, photo.focus_y = map(_share, focus)
+        photo.save(update_fields=['focus_x', 'focus_y'])
+        return Response({'photo': _photo_row(request, photo)})
+
     upload = request.FILES.get('image')
     if upload is None:
         raise ValidationError('Please choose an image.')
@@ -498,6 +518,7 @@ def _change_photo(request, model, region_id, position):
         photo = model(region=region, language=language, position=position)
     else:
         photo.image.delete(save=False)
+        photo.focus_x = photo.focus_y = 0.5
     photo.image = upload
     photo.save()
     return Response({'photo': _photo_row(request, photo)}, status=status.HTTP_200_OK)
@@ -508,8 +529,8 @@ def region_photos(request, region_id):
     return _list_photos(request, RegionPhoto, region_id)
 
 
-@admin_api(['PUT', 'DELETE'])
-@parser_classes([MultiPartParser, FormParser])
+@admin_api(['PUT', 'PATCH', 'DELETE'])
+@parser_classes([MultiPartParser, FormParser, JSONObjectParser])
 def region_photo(request, region_id, position):
     return _change_photo(request, RegionPhoto, region_id, position)
 
@@ -520,8 +541,8 @@ def inspiration_photos(request, region_id):
     return _list_photos(request, InspirationPhoto, region_id)
 
 
-@admin_api(['PUT', 'DELETE'])
-@parser_classes([MultiPartParser, FormParser])
+@admin_api(['PUT', 'PATCH', 'DELETE'])
+@parser_classes([MultiPartParser, FormParser, JSONObjectParser])
 def inspiration_photo(request, region_id, position):
     return _change_photo(request, InspirationPhoto, region_id, position)
 

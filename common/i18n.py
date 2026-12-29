@@ -78,6 +78,8 @@ SPANISH = {
     'The {plan} plan allows {limit} {noun} per day.': 'El plan {plan} permite {limit} {noun} por día.',
     'The {plan} plan allows {noun} of up to {minutes} min.':
         'El plan {plan} permite {noun} de hasta {minutes} min.',
+    'Not enough storage left. The {plan} plan includes {gb} GB.':
+        'No queda suficiente espacio. El plan {plan} incluye {gb} GB.',
     'Added to your memory.': 'Añadido a tu recuerdo.',
     'Media not found.': 'No encontramos ese archivo.',
     'Removed.': 'Eliminado.',

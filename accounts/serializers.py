@@ -5,7 +5,7 @@ from django.contrib.auth import password_validation
 from django.utils import timezone
 from rest_framework import serializers
 
-from billing.plans import plan_for
+from billing.plans import plan_for, storage
 from content.language import localized, request_language
 from content.models import Region
 from common.images import image_fields
@@ -38,6 +38,7 @@ def user_payload(user, request):
         'notifications_enabled': user.notifications_enabled,
         'plan': plan_for(user),
         'plan_testing': settings.PLAN_TESTING,
+        'storage': storage(user),
         'plan_expires_at': user.plan_expires_at.isoformat() if user.plan_expires_at else None,
         'children': [child_payload(c, request) for c in user.children.all()],
     }

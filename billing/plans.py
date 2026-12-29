@@ -2,6 +2,8 @@
 and limits here only: the app shows what is set here. Everything "a day" counts for
 each child."""
 
+from django.db.models import Sum
+
 from accounts.models import Plan
 
 
@@ -63,3 +65,11 @@ def media_limit(user, kind):
 def longest(user, kind):
     """How many seconds a video or recording can last."""
     return plan_for(user)[f'max_{kind}_seconds']
+
+
+def storage(user):
+    """How many bytes of files the user keeps, and how many the plan has room for."""
+    from diary.models import EntryMedia  # diary builds on this module
+
+    used = EntryMedia.objects.filter(entry__user=user).aggregate(total=Sum('size'))['total'] or 0
+    return {'used': used, 'total': plan_for(user)['storage_gb'] * 1024**3}

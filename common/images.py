@@ -1,5 +1,6 @@
 """Versioned display copies for this project's filesystem media storage."""
 import logging
+import math
 import os
 import shutil
 import tempfile
@@ -18,9 +19,13 @@ SIZES = {
     'child': {'thumbnail': (480, 480)},
     'region': {'thumbnail': (480, 640)},
     'photo': {'thumbnail': (480, 800), 'display': (1600, 2400)},
-    'background': {'thumbnail': (480, 800), 'display': (1080, 2400)},
+    'background': {'thumbnail': (480, 800), 'display': (1290, 2796)},
     'banner': {'thumbnail': (480, 480), 'display': (1080, 1600)},
 }
+
+# These fill the whole screen, and what does not fit is cut off. So the display copy
+# covers its box: made to fit into it, a wide photo would be a third as sharp.
+COVERING = {'background'}
 
 
 def directory(name):
@@ -30,7 +35,9 @@ def directory(name):
 
 def version(field):
     stat = os.stat(field.path)
-    return f'v1-{stat.st_mtime_ns:x}-{stat.st_size:x}'
+    # v2: backgrounds have bigger copies since December 2026.
+    kind = 'v2' if field.name.startswith(('regions/photos/', 'regions/inspirations/', 'backgrounds/')) else 'v1'
+    return f'{kind}-{stat.st_mtime_ns:x}-{stat.st_size:x}'
 
 
 def image_fields(request, field, key='image'):
@@ -76,15 +83,26 @@ def generate(field, kind):
             image = ImageOps.exif_transpose(source)
             for size, bounds in SIZES[kind].items():
                 copy = image.copy()
+                if size == 'display' and kind in COVERING:
+                    bounds = _covering(image.size, bounds)
                 copy.thumbnail(bounds, Image.Resampling.LANCZOS)
                 buffer = BytesIO()
-                copy.save(buffer, 'WEBP', quality=80 if size == 'thumbnail' else 86)
+                copy.save(buffer, 'WEBP', quality=80 if size == 'thumbnail' else 90 if kind in COVERING else 86)
                 if buffer.tell() < os.path.getsize(field.path):
                     (Path(temp) / (size + '.webp')).write_bytes(buffer.getbuffer())
         if version(field) != rev or dest.exists():
             return False
         os.rename(temp, dest)
+        for other in root.iterdir():  # copies of an earlier version
+            if other.name[:3] in ('v1-', 'v2-') and other != dest:
+                shutil.rmtree(other, ignore_errors=True)
     return True
+
+
+def _covering(size, screen):
+    """[size] made as small as it can be and still cover the whole [screen]."""
+    scale = min(1, max(screen[0] / size[0], screen[1] / size[1]))
+    return tuple(math.ceil(side * scale) for side in size)
 
 
 def generate_safely(field, kind):

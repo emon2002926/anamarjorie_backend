@@ -10,7 +10,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 
-from billing.plans import longest, media_limit, plan_for
+from billing.plans import longest, media_limit, plan_for, storage
 from common.i18n import tr
 from common.images import image_fields
 from common.media_length import seconds_of
@@ -18,7 +18,7 @@ from common.photos import clean_upload
 from common.responses import created, ok
 
 from .models import DayFavorite, DiaryEntry, EntryMedia, UserBackground
-from .services import DayResolver, day_content, hearts, month_bounds, serialize_entry
+from .services import DayResolver, background_fields, day_content, hearts, month_bounds, serialize_entry
 
 MEDIA_TYPES = {
     EntryMedia.Kind.PHOTO: ('image/',),
@@ -169,7 +169,7 @@ def _empty_entry(request, child_id, date):
     background = DayResolver(request.user, request).background(date)
     return {
         'id': None, 'child_id': child_id, 'date': date.isoformat(), 'note': '', 'media': [],
-        **image_fields(request, None, 'cover'), **image_fields(request, background, 'background'),
+        **image_fields(request, None, 'cover'), **background_fields(request, background),
         'is_favorite': (child_id, date) in hearts(request.user, date=date),
         'updated_at': None,
     }
@@ -216,6 +216,16 @@ def _checked_length(request, file, kind):
     return seconds
 
 
+def _check_storage(user, file):
+    """Files that are there already always stay, also when the plan got smaller."""
+    space = storage(user)
+    if space['used'] + file.size > space['total']:
+        raise PermissionDenied(tr(
+            'Not enough storage left. The {plan} plan includes {gb} GB.',
+            plan=plan_for(user)['name'], gb=plan_for(user)['storage_gb'],
+        ))
+
+
 @api_view(['POST'])
 @parser_classes([MultiPartParser, FormParser])
 def add_media(request, date):
@@ -246,12 +256,13 @@ def add_media(request, date):
                 'The {plan} plan allows {limit} {noun} per day.', plan=plan_name, limit=limit, noun=noun,
             ))
         file = _checked_upload(upload, kind)
+        _check_storage(user, file)
         EntryMedia.objects.create(
             entry=obj, kind=kind, file=file, order=obj.media.count(), size=file.size,
             seconds=None if kind == EntryMedia.Kind.PHOTO else _checked_length(request, file, kind),
         )
     obj.save(update_fields=['updated_at'])
-    return created(serialize_entry(request, obj), 'Added to your memory.')
+    return created({**serialize_entry(request, obj), 'storage': storage(user)}, 'Added to your memory.')
 
 
 @api_view(['DELETE'])
@@ -265,7 +276,7 @@ def delete_media(request, media_id):
         # The app reads an answer without a note and files as "nothing left".
         payload = serialize_entry(request, entry)
         _delete_if_empty(entry)
-    return ok(payload, 'Removed.')
+    return ok({**payload, 'storage': storage(request.user)}, 'Removed.')
 
 
 def _hearted(request, date):

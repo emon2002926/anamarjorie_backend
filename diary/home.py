@@ -13,9 +13,9 @@ HOME_MEMORIES = 4
 FEATURE_TITLES = {'en': 'Daily Inspiration', 'es': 'Inspiración del día'}
 
 
-def _thumbnail_url(request, field):
+def _thumbnail_url(request, picture):
     """One URL for the app: the optimized copy when there is one, else the original."""
-    fields = image_fields(request, field)
+    fields = image_fields(request, picture.image if picture else None)
     return fields.get('image_thumbnail_url') or fields['image_url']
 
 

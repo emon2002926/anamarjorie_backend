@@ -37,6 +37,15 @@ def _pick(items, day):
     return items[(day - 1) % len(items)]
 
 
+def background_fields(request, picture):
+    """The day's [picture] (a RegionPhoto, InspirationPhoto or UserBackground, or None)
+    and which part of it a phone shows, from 0 to 1 across and down."""
+    return {
+        **image_fields(request, picture.image if picture else None, 'background'),
+        'background_focus': [getattr(picture, 'focus_x', 0.5), getattr(picture, 'focus_y', 0.5)],
+    }
+
+
 def file_url(request, field):
     if not field:
         return ''
@@ -76,8 +85,7 @@ class DayResolver:
     def _photo(self, model, date):
         """Day N shows the photo set for day N; days without one wrap over the rest."""
         photos = self._photos_of(model)
-        photo = photos.get(date.day) or _pick([photos[day] for day in sorted(photos)], date.day)
-        return photo.image if photo else None
+        return photos.get(date.day) or _pick([photos[day] for day in sorted(photos)], date.day)
 
     def quote(self, date):
         # Day N shows the message saved for day N; days without one wrap over the rest.
@@ -92,17 +100,13 @@ class DayResolver:
 
     def background(self, date):
         """The day's background in the user's current region (also for older memories)."""
-        own = _pick(self._own, date.day)
-        if own is not None:
-            return own.image
-        return self._photo(RegionPhoto, date)
+        return _pick(self._own, date.day) or self._photo(RegionPhoto, date)
 
     def inspiration_background(self, date):
         """What is behind the quote on the Daily Inspiration page: the photo the admin set
         for exactly this day, also when the user has an own background. A day without one
         shows its normal background, never the inspiration photo of another day."""
-        photo = self._photos_of(InspirationPhoto).get(date.day)
-        return photo.image if photo else self.background(date)
+        return self._photos_of(InspirationPhoto).get(date.day) or self.background(date)
 
 
 def serialize_media(request, media):
@@ -127,7 +131,7 @@ def serialize_entry(request, entry, resolver=None, favorites=None):
         'date': entry.date.isoformat(),
         'note': entry.note,
         **image_fields(request, cover.file if cover else None, 'cover'),
-        **image_fields(request, resolver.background(entry.date), 'background'),
+        **background_fields(request, resolver.background(entry.date)),
         'media': [serialize_media(request, m) for m in media],
         'is_favorite': (entry.child_id, entry.date) in favorites,
         'updated_at': entry.updated_at.isoformat(),
@@ -148,7 +152,7 @@ def day_content(user, child_id, date, request=None, *, entry, resolver=None, fav
         'child_id': child_id,
         'date': date.isoformat(),
         'quote': resolver.quote(date),
-        **image_fields(request, background, 'background'),
+        **background_fields(request, background),
         **image_fields(request, banner, 'banner'),
         'is_favorite': (child_id, date) in favorites,
         'entry': serialize_entry(request, entry, resolver, favorites) if entry else None,

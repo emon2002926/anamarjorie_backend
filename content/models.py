@@ -1,3 +1,4 @@
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils.text import slugify
 
@@ -28,7 +29,23 @@ LANGUAGES = [('en', 'English'), ('es', 'Español')]
 DEFAULT_LANGUAGE = 'en'
 
 
-class RegionPhoto(models.Model):
+def _share():
+    return models.FloatField(default=0.5, validators=[MinValueValidator(0), MaxValueValidator(1)])
+
+
+class DayPhoto(models.Model):
+    """A photo that fills the screen on day N of every month. It keeps its shape, so a
+    phone shows only a part of it: the admin chooses which."""
+
+    # 0 is the left or upper edge of the photo, 1 the other one.
+    focus_x = _share()
+    focus_y = _share()
+
+    class Meta:
+        abstract = True
+
+
+class RegionPhoto(DayPhoto):
     """One of the ~30 daily backgrounds of a region, per app language. Day N of
     every month shows the photo at position N (wrapping if there are fewer photos
     than days). A day with no photo in a language shows that day's English one."""
@@ -46,7 +63,7 @@ class RegionPhoto(models.Model):
         return f'{self.region} · {self.language} · day {self.position}'
 
 
-class InspirationPhoto(models.Model):
+class InspirationPhoto(DayPhoto):
     """The background of the Daily Inspiration page of day N of every month. It is only
     for that day: a day without one shows its RegionPhoto."""
 
