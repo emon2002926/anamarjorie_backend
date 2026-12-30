@@ -1,6 +1,5 @@
 import secrets
 from datetime import timedelta
-from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
@@ -8,12 +7,18 @@ from django.db import models
 from django.db.models import F
 from django.utils import timezone
 
+from common.private_names import private_name
+
 
 # The plans before December 2026. App versions from then still ask for them.
 EARLIER_PLANS = {
     'Free': 'Basic', 'Standard': 'Silver', 'Premium': 'Silver', 'Pro': 'Gold',
     'Monthly': 'Silver', 'Yearly': 'Silver',
 }
+
+
+def avatar_path(user, filename):
+    return private_name('avatars', filename)
 
 
 class Plan(models.TextChoices):
@@ -76,7 +81,7 @@ class User(AbstractUser):
     address = models.CharField(max_length=255, blank=True)
     phone = models.CharField(max_length=40, blank=True)
     country = models.CharField(max_length=80, blank=True)
-    avatar = models.ImageField(upload_to='avatars/', blank=True)
+    avatar = models.ImageField(upload_to=avatar_path, blank=True)
     region = models.ForeignKey(
         'content.Region', null=True, blank=True, on_delete=models.SET_NULL, related_name='users'
     )
@@ -140,8 +145,7 @@ class User(AbstractUser):
 
 
 def child_photo_path(child, filename):
-    """Uploaded files open without signing in, so nobody may be able to guess the address."""
-    return f'children/{secrets.token_urlsafe(16)}{Path(filename).suffix.lower()}'
+    return private_name('children', filename)
 
 
 class Child(models.Model):

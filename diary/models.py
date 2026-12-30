@@ -1,15 +1,16 @@
-import secrets
-from pathlib import Path
-
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from common.private_names import private_name
+
 
 def entry_file_path(media, filename):
-    """Uploaded files open without signing in, so nobody may be able to guess the address."""
-    ending = Path(filename).suffix.lower()[:10]
-    return f'entries/{timezone.now():%Y/%m}/{secrets.token_urlsafe(16)}{ending}'
+    return private_name(f'entries/{timezone.now():%Y/%m}', filename)
+
+
+def background_path(background, filename):
+    return private_name(f'backgrounds/{timezone.now():%Y/%m}', filename)
 
 
 class DiaryEntry(models.Model):
@@ -89,7 +90,7 @@ class UserBackground(models.Model):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='backgrounds')
     position = models.PositiveIntegerField(help_text='1 = first day of the month')
-    image = models.ImageField(upload_to='backgrounds/%Y/%m/')
+    image = models.ImageField(upload_to=background_path)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

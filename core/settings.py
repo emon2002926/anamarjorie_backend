@@ -8,6 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -22,11 +23,17 @@ def env_list(name, default=''):
     return [item.strip() for item in os.getenv(name, default).split(',') if item.strip()]
 
 
-SECRET_KEY = os.getenv(
-    'SECRET_KEY',
-    'django-insecure-dev-only-change-me-in-production',
-)
-DEBUG = env_bool('DEBUG', True)
+# Off unless it is asked for: with DEBUG on, anyone can read errors and reset codes.
+DEBUG = env_bool('DEBUG', False)
+
+# Signs every sign-in. Whoever knows it can be any user, so a public one is refused.
+DEV_SECRET_KEY = 'django-insecure-dev-only-change-me-in-production'
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip() or DEV_SECRET_KEY
+if not DEBUG and SECRET_KEY in (DEV_SECRET_KEY, 'change-me'):
+    raise ImproperlyConfigured(
+        'Set SECRET_KEY to a long random value on this server. For work on your own '
+        'computer set DEBUG=True instead (see .env.example).'
+    )
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1,10.0.2.2')
 
 INSTALLED_APPS = [
@@ -108,6 +115,11 @@ MEDIA_ROOT = os.getenv('MEDIA_ROOT', str(BASE_DIR / 'media'))
 
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', '')
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# /django-admin/ signs in with a cookie: only over https on a real server.
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
+# Browsers then use https by themselves for 30 days. The proxy redirects the rest.
+SECURE_HSTS_SECONDS = 0 if DEBUG else 30 * 24 * 60 * 60
 
 # Uploads (photos / short videos / audio)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

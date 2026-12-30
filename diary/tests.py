@@ -151,8 +151,9 @@ class DiaryTests(MediaTestCase):
     def test_inspiration_photo_wins_over_the_users_own_background(self):
         self.user.plan = Plan.SILVER
         self.user.save()
+        self.assertEqual(self.inspiration_backgrounds()[0], 'eu1')
         UserBackground.objects.create(user=self.user, position=1, image=png('mine1.png'))
-        self.assertEqual(self.inspiration_backgrounds()[0], 'mine1')
+        self.assertNotEqual(self.inspiration_backgrounds()[0], 'eu1')  # the user's own
         InspirationPhoto.objects.create(region=self.europe, position=1, image=png('insp1.png'))
         self.assertEqual(self.inspiration_backgrounds()[0], 'insp1')
 
@@ -175,9 +176,9 @@ class DiaryTests(MediaTestCase):
     def test_paid_user_own_backgrounds_win(self):
         self.user.plan = Plan.SILVER
         self.user.save()
-        UserBackground.objects.create(user=self.user, position=3, image=png('mine3.png'))
+        own = UserBackground.objects.create(user=self.user, position=3, image=png('mine3.png'))
         day = self.client.get(f'{API}/days/2026-11-03').json()['data']
-        self.assertIn('mine3', day['background_url'])
+        self.assertIn(own.image.name, day['background_url'])
 
     def test_own_backgrounds_require_paid_plan(self):
         res = self.client.post(f'{API}/me/backgrounds', {'position': 1, 'image': png()}, format='multipart')
