@@ -3,6 +3,8 @@
 Phones write the GPS position, the time and the device into every photo. JPEG, PNG
 and WebP files are cleaned by leaving those parts out, so the picture itself stays
 exactly the same. Only the note that says which way is up is kept.
+
+Backgrounds and banners are also made small before they are stored: see compressed.
 """
 
 import re
@@ -13,6 +15,8 @@ from zlib import crc32
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps
 from rest_framework.exceptions import ValidationError
+
+from .images import QUALITY, SIZES, display_size
 
 BAD_PHOTO = "This photo can't be used. Please choose another one."
 
@@ -39,6 +43,32 @@ def clean_upload(upload):
     allowed = EXTENSIONS[kind]
     suffix = name.suffix if name.suffix.lower() in allowed else allowed[0]
     return ContentFile(data, name=f'{name.stem or "photo"}{suffix}')
+
+
+def compressed(upload, kind):
+    """[upload] as a small file for a whole screen: upright, not bigger than a phone shows,
+    as WebP. Only this is stored, not what was sent. [kind] is one of images.COMPRESSED."""
+    clean = clean_upload(upload)
+    try:
+        with Image.open(clean) as source:
+            source.draft('RGB', (max(SIZES[kind]['display']),) * 2)  # opens a big JPEG faster
+            image = ImageOps.exif_transpose(source)
+        # The colours of a print or a grey picture say nothing about an RGB file.
+        colors = image.info.get('icc_profile') if image.mode in ('RGB', 'RGBA', 'P') else None
+        if image.mode not in ('RGB', 'RGBA'):
+            image = image.convert('RGBA' if image.has_transparency_data else 'RGB')
+        size = display_size(image.size, kind)
+        is_smaller = size != image.size
+        if is_smaller:
+            image = image.resize(size, Image.Resampling.LANCZOS, reducing_gap=3)
+        out = BytesIO()
+        image.save(out, 'WEBP', quality=QUALITY, icc_profile=colors or b'', exif=b'')
+    except Exception as exc:
+        raise ValidationError({'detail': BAD_PHOTO}) from exc
+    if not is_smaller and out.tell() >= clean.size:
+        clean.seek(0)
+        return clean  # compressed well already
+    return ContentFile(out.getvalue(), name=f'{Path(clean.name).stem}.webp')
 
 
 def without_details(data):

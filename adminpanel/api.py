@@ -28,7 +28,7 @@ from content.language import normalize_language
 from content.models import DailyQuote, InspirationPhoto, Region, RegionPhoto
 from common.images import image_fields
 from common.parsers import JSONObjectParser
-from common.photos import clean_upload
+from common.photos import clean_upload, compressed
 
 
 class IsPanelAdmin(BasePermission):
@@ -117,9 +117,10 @@ def _check_new_password(password, user=None):
         raise ValidationError(exc.messages[0]) from exc
 
 
-def _checked_image(upload):
+def _checked_image(upload, kind=None):
+    """The file to store. A 'background' or 'banner' is made small first."""
     try:
-        return clean_upload(upload)
+        return compressed(upload, kind) if kind else clean_upload(upload)
     except ValidationError as exc:
         raise ValidationError('This image is damaged or not a PNG, JPG or WEBP file.') from exc
 
@@ -512,7 +513,7 @@ def _change_photo(request, model, region_id, position):
         raise ValidationError('Please choose an image.')
     if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
         raise ValidationError(f'Images must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.')
-    upload = _checked_image(upload)
+    upload = _checked_image(upload, 'background')
 
     if photo is None:
         photo = model(region=region, language=language, position=position)
@@ -593,7 +594,7 @@ def inspiration(request, position):
     if upload is not None:
         if upload.size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
             raise ValidationError(f'Images must be smaller than {settings.MAX_UPLOAD_SIZE_MB} MB.')
-        upload = _checked_image(upload)
+        upload = _checked_image(upload, 'banner')
     if has_text and not text and upload is None and not (quote and quote.image):
         raise ValidationError('Please write a message.')
 

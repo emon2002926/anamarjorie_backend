@@ -14,7 +14,7 @@ from billing.plans import longest, media_limit, plan_for, storage
 from common.i18n import tr
 from common.images import image_fields
 from common.media_length import seconds_of
-from common.photos import clean_upload
+from common.photos import clean_upload, compressed
 from common.responses import created, ok
 
 from .models import DayFavorite, DiaryEntry, EntryMedia, UserBackground
@@ -349,7 +349,7 @@ def backgrounds(request):
             position = 0
         if not 1 <= position <= 31:
             raise ValidationError({'position': 'Position must be a day between 1 and 31.'})
-        image = clean_upload(image)
+        image = compressed(image, 'background')
         existing = UserBackground.objects.filter(user=user, position=position).first()
         if existing:
             existing.image.delete(save=False)

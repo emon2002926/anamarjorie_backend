@@ -52,7 +52,7 @@ class BannerImageTests(MediaTestCase):
         self.assertEqual(self.client.delete(f'{url}?language=es').status_code, 200)
         english = self.client.get(f'{API}/inspirations').json()['quotes'][0]
         self.assertEqual(english['text'], 'Hello')
-        self.assertIn('en.png', english['image_url'])
+        self.assertIn('en.webp', english['image_url'])
 
     def test_banner_image_upload_replace_remove(self):
         url = f'{API}/inspirations/5'

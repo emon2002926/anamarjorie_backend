@@ -27,10 +27,24 @@ SIZES = {
 # covers its box: made to fit into it, a wide photo would be a third as sharp.
 COVERING = {'background'}
 
+# Made this small before they are stored (see photos.compressed), so the file itself
+# is what the app shows. 85 looks like 90 and is a fifth to a third smaller.
+COMPRESSED = {'background', 'banner'}
+QUALITY = 85
+
 
 def directory(name):
     key = sha256(name.encode()).hexdigest()
     return Path(settings.MEDIA_ROOT, 'optimized', key[:2], key)
+
+
+def display_size(size, kind):
+    """The size to show a picture of [size] in; never bigger than it is."""
+    box = SIZES[kind]['display']
+    fit = max if kind in COVERING else min
+    scale = min(1, fit(box[0] / size[0], box[1] / size[1]))
+    # Rounded first: 2796.0000001 is not 2797.
+    return tuple(math.ceil(round(side * scale, 6)) for side in size)
 
 
 def version(field):
@@ -82,12 +96,14 @@ def generate(field, kind):
             source.draft('RGB', max(SIZES[kind].values()))
             image = ImageOps.exif_transpose(source)
             for size, bounds in SIZES[kind].items():
+                if size == 'display':
+                    bounds = display_size(image.size, kind)
+                    if kind in COMPRESSED and source.format == 'WEBP' and bounds == image.size:
+                        continue  # it was made for the screen before it was stored
                 copy = image.copy()
-                if size == 'display' and kind in COVERING:
-                    bounds = _covering(image.size, bounds)
                 copy.thumbnail(bounds, Image.Resampling.LANCZOS)
                 buffer = BytesIO()
-                copy.save(buffer, 'WEBP', quality=80 if size == 'thumbnail' else 90 if kind in COVERING else 86)
+                copy.save(buffer, 'WEBP', quality=80 if size == 'thumbnail' else QUALITY if kind in COMPRESSED else 86)
                 if buffer.tell() < os.path.getsize(field.path):
                     (Path(temp) / (size + '.webp')).write_bytes(buffer.getbuffer())
         if version(field) != rev or dest.exists():
@@ -97,12 +113,6 @@ def generate(field, kind):
             if other.name[:3] in ('v1-', 'v2-') and other != dest:
                 shutil.rmtree(other, ignore_errors=True)
     return True
-
-
-def _covering(size, screen):
-    """[size] made as small as it can be and still cover the whole [screen]."""
-    scale = min(1, max(screen[0] / size[0], screen[1] / size[1]))
-    return tuple(math.ceil(side * scale) for side in size)
 
 
 def generate_safely(field, kind):
