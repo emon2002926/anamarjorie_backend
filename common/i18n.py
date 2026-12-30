@@ -55,7 +55,7 @@ SPANISH = {
     'This child has memories. Update the app to remove them together.':
         'Este hijo tiene recuerdos. Actualiza la aplicación para eliminarlos juntos.',
     'Child not found.': 'No encontramos a este hijo.',
-    'It cannot be in the future.': 'No puede ser una fecha futura.',
+    'The birthday cannot be in the future.': 'La fecha de nacimiento no puede ser futura.',
     'Photo updated.': 'Foto actualizada.',
     'The {plan} plan includes {limit} {noun}. With a bigger plan you can add more.':
         'El plan {plan} incluye {limit} {noun}. Con un plan más grande puedes añadir más.',

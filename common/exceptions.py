@@ -12,14 +12,31 @@ from rest_framework.views import exception_handler
 from .i18n import tr
 
 
-def _first_message(detail):
+# DRF's own messages with these codes only speak of "this field", so they need the
+# field's name in front. Every other message says by itself what is wrong.
+_ABOUT_THIS_FIELD = frozenset({
+    'required', 'null', 'blank', 'empty', 'max_length', 'min_length', 'max_value', 'min_value',
+    'max_string_length', 'invalid_choice', 'not_a_list', 'incorrect_type', 'does_not_exist', 'unique',
+})
+
+
+def _is_about_this_field(detail):
+    """Whether the first message in [detail] makes no sense without its field."""
+    while isinstance(detail, (list, dict)) and detail:
+        detail = detail[0] if isinstance(detail, list) else next(iter(detail.values()))
+    return getattr(detail, 'code', None) in _ABOUT_THIS_FIELD
+
+
+def _first_message(detail, always_name_field):
     """Flatten DRF error detail into one human-readable sentence."""
     if isinstance(detail, list):
-        return _first_message(detail[0]) if detail else ''
+        return _first_message(detail[0], always_name_field) if detail else ''
     if isinstance(detail, dict):
         for key, value in detail.items():
-            msg = _first_message(value)
+            msg = _first_message(value, always_name_field)
             if key in ('non_field_errors', 'detail') or isinstance(key, int):
+                return msg
+            if not (always_name_field or _is_about_this_field(value)):
                 return msg
             label = tr(key.replace('_', ' ').capitalize())
             return f'{label}: {msg}' if msg else label
@@ -35,7 +52,8 @@ def api_exception_handler(exc, context):
     request = context.get('request')
     path = request.path if request is not None else ''
     detail = exc.detail if isinstance(exc, exceptions.APIException) else response.data
-    message = _first_message(detail) or tr('Request failed.')
+    # The admin panel has long forms: there the field is always named.
+    message = _first_message(detail, path.startswith('/api/admin/')) or tr('Request failed.')
 
     if isinstance(exc, (exceptions.NotAuthenticated, exceptions.AuthenticationFailed)):
         response.status_code = status.HTTP_401_UNAUTHORIZED

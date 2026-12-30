@@ -102,7 +102,7 @@ class ChildSerializer(serializers.Serializer):
     def validate_birthday(self, value):
         # One day more: somewhere it is tomorrow already.
         if value and value > timezone.localdate() + timedelta(days=1):
-            raise serializers.ValidationError('It cannot be in the future.')
+            raise serializers.ValidationError('The birthday cannot be in the future.')
         return value
 
     def update(self, child, data):

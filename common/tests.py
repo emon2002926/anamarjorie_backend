@@ -53,6 +53,26 @@ class SpanishApiTests(MediaTestCase):
         video = self.client.post(url, {'kind': 'video', 'file': png('c.mp4')}, format='multipart', **ES)
         self.assertEqual(self.message(video), 'Los recuerdos en video no están incluidos en el plan Básico.')
 
+    def test_the_field_is_named_only_where_the_message_needs_it(self):
+        self.client.force_authenticate(self.user)
+        url = f'{API}/auth/change-password'
+        wrong = {'old_password': 'wrong-mama-1', 'new_password': 'another-mama-2'}
+        self.assertEqual(self.message(self.client.post(url, wrong, format='json')),
+                         'Your current password is incorrect.')
+        self.assertEqual(self.message(self.client.post(url, wrong, format='json', **ES)),
+                         'Tu contraseña actual no es correcta.')
+        short = {'old_password': 'secret-mama-1', 'new_password': 'k7#'}
+        self.assertRegex(self.message(self.client.post(url, short, format='json')), r'^This password is too short')
+        missing = {'old_password': 'secret-mama-1'}
+        self.assertEqual(self.message(self.client.post(url, missing, format='json')),
+                         'New password: This field is required.')
+
+        code = {'full_name': 'New', 'email': 'new@example.com', 'password': 'secret-mama-1', 'code': '00000'}
+        res = self.client.post(f'{API}/auth/register', code, format='json')
+        self.assertEqual(self.message(res), 'Invalid or expired verification code.')
+        # The app still gets the field the message is about.
+        self.assertEqual(res.json()['errors'], {'code': ['Invalid or expired verification code.']})
+
     def test_region_names_and_faqs(self):
         Faq.objects.create(question='Why?', answer='Because.', question_es='¿Por qué?', answer_es='Porque sí.')
         Faq.objects.create(question='How?', answer='Like this.', question_es='¿Cómo?', order=1)

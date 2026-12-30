@@ -15,8 +15,12 @@ from .models import StoreSubscription
 from .plans import OFFERED
 
 # Store product id -> backend plan. Keep in sync with the app and the stores.
-# TODO: the products for Silver and Gold, monthly and yearly, once the stores have them.
+# The App Store products, then the two ids from before Silver and Gold.
 PLAN_BY_PRODUCT = {
+    'com.diario.anamarjorie.silver.monthly': Plan.SILVER,
+    'com.diario.anamarjorie.silver.yearly': Plan.SILVER,
+    'com.diario.anamarjorie.gold.monthly': Plan.GOLD,
+    'com.diario.anamarjorie.gold.yearly': Plan.GOLD,
     'my_time_monthly': Plan.SILVER,
     'my_time_yearly': Plan.SILVER,
 }

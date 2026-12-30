@@ -70,7 +70,7 @@ class ChildrenTests(MediaTestCase):
             res = self.client.post(URL, {'name': 'A', 'birthday': birthday}, format='json')
             self.assertEqual(res.status_code, 400)
         res = self.client.post(URL, {'name': 'A', 'birthday': later}, format='json', HTTP_ACCEPT_LANGUAGE='es')
-        self.assertEqual(res.json()['message'], 'Fecha de nacimiento: No puede ser una fecha futura.')
+        self.assertEqual(res.json()['message'], 'La fecha de nacimiento no puede ser futura.')
         self.assertFalse(Child.objects.exists())
 
     def test_born_today_where_it_is_tomorrow_already(self):
