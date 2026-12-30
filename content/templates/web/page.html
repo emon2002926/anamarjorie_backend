@@ -1,0 +1,9 @@
+{% extends "web/base.html" %}
+{% block content %}
+    <p class="muted">Last updated {{ updated|date:"j F Y" }}</p>
+    {% for block in blocks %}
+      {% if block.kind == "heading" %}<h2>{{ block.text }}</h2>
+      {% elif block.kind == "list" %}<ul>{% for item in block.items %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% else %}<p>{{ block.text }}</p>{% endif %}
+    {% endfor %}
+{% endblock %}

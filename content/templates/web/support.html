@@ -1,0 +1,14 @@
+{% extends "web/base.html" %}
+{% block content %}
+    {% if email %}
+      <p>Questions or a problem with the app? Write to <a href="mailto:{{ email }}">{{ email }}</a>.</p>
+      <p lang="es">¿Preguntas o algún problema con la aplicación? Escríbenos a <a href="mailto:{{ email }}">{{ email }}</a>.</p>
+    {% endif %}
+    <h2>Delete your account</h2>
+    <p>In the app, open More and choose Delete account. This removes your profile and diary for good.</p>
+    <p lang="es">En la aplicación, abre Más y elige Eliminar cuenta. Se borran tu perfil y tu diario para siempre.</p>
+    {% if faqs %}
+      <h2>Common questions</h2>
+      {% for faq in faqs %}<h3>{{ faq.question }}</h3><p>{{ faq.answer|linebreaksbr }}</p>{% endfor %}
+    {% endif %}
+{% endblock %}

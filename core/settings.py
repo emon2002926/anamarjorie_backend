@@ -190,6 +190,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # the server; everyone is then back on the plan they paid for.
 PLAN_TESTING = env_bool('PLAN_TESTING', True)
 
+# Shown on the public /support page. The app stores need a way to reach you.
+SUPPORT_EMAIL = os.getenv('SUPPORT_EMAIL', '').strip()
+
 # In-app purchases (App Store Server API)
 APPLE_BUNDLE_ID = os.getenv('APPLE_BUNDLE_ID', '')
 APPLE_ISSUER_ID = os.getenv('APPLE_ISSUER_ID', '')
