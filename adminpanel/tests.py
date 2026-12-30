@@ -121,7 +121,7 @@ class AdminApiTests(APITestCase):
         detail = self.client.get(f"{API}/users/{self.u1.id}").json()
         self.assertEqual(len(detail['payments']), 2)
         self.assertEqual([detail['user'][key] for key in ('children', 'memories', 'storage_used', 'storage_total')],
-                         [0, 0, 0, 20 * 1024**3])
+                         [0, 0, 0, 15 * 1024**3])
         self.assertEqual(self.client.get(f'{API}/users/{self.admin.id}').status_code, 404)
 
     def test_user_details_say_how_much_there_is_but_not_what(self):

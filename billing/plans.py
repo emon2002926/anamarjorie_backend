@@ -43,10 +43,10 @@ PLANS = {
         video_minutes=0, audio_minutes=1, storage_gb=1),
     Plan.SILVER: _plan(
         Plan.SILVER, 3.99, 29.99, children=3, photos=5, videos=1, audio=5,
-        video_minutes=1, audio_minutes=5, storage_gb=20),
+        video_minutes=3, audio_minutes=5, storage_gb=15),
     Plan.GOLD: _plan(
-        Plan.GOLD, 6.99, 49.99, children=None, photos=20, videos=5, audio=10,
-        video_minutes=3, audio_minutes=10, storage_gb=100),
+        Plan.GOLD, 6.99, 49.99, children=None, photos=20, videos=3, audio=10,
+        video_minutes=3, audio_minutes=10, storage_gb=30),
 }
 
 # What people can choose from, smallest first.

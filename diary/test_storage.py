@@ -36,31 +36,31 @@ class StorageTests(MediaTestCase):
         )
 
     def test_what_is_used_counts_all_children_but_nobody_else(self):
-        self.assertEqual(self.storage(), {'used': 0, 'total': 20 * GB})
+        self.assertEqual(self.storage(), {'used': 0, 'total': 15 * GB})
         self.keep(3 * GB)
         self.keep(2 * GB, self.leo)
         self.keep(None, day=2)  # not measured yet
         other = User.objects.create_user('eva@example.com', 'long-pass-91')
         self.keep(GB, Child.objects.create(user=other, name='Tom', order=0))
-        self.assertEqual(self.storage(), {'used': 5 * GB, 'total': 20 * GB})
+        self.assertEqual(self.storage(), {'used': 5 * GB, 'total': 15 * GB})
 
     def test_every_change_says_what_is_used_now(self):
         photo = png()
         added = self.add(photo).json()['data']
-        self.assertEqual(added['storage'], {'used': photo.size, 'total': 20 * GB})
+        self.assertEqual(added['storage'], {'used': photo.size, 'total': 15 * GB})
         removed = self.client.delete(f"{API}/media/{added['media'][0]['id']}").json()['data']
-        self.assertEqual(removed['storage'], {'used': 0, 'total': 20 * GB})
+        self.assertEqual(removed['storage'], {'used': 0, 'total': 15 * GB})
         self.assertEqual(self.storage()['used'], 0)
 
     def test_a_file_that_does_not_fit_is_refused(self):
         size = png().size
-        self.keep(20 * GB - size)
+        self.keep(15 * GB - size)
         self.assertEqual(self.add(png()).status_code, 201)  # exactly full
         for file, kind in [(png(), 'photo'), (video(5), 'video'), (recording(5), 'audio')]:
             res = self.add(file, kind, day='2026-02-02')
             self.assertEqual(res.status_code, 403, kind)
-            self.assertIn('Not enough storage left. The Silver plan includes 20 GB.', str(res.json()))
-        self.assertIn('El plan Plata incluye 20 GB', str(self.add(png(), HTTP_ACCEPT_LANGUAGE='es').json()))
+            self.assertIn('Not enough storage left. The Silver plan includes 15 GB.', str(res.json()))
+        self.assertIn('El plan Plata incluye 15 GB', str(self.add(png(), HTTP_ACCEPT_LANGUAGE='es').json()))
         # Nothing is left of what was refused, and writing always works.
         self.assertFalse(DiaryEntry.objects.filter(date='2026-02-02').exists())
         saved = self.client.put(f'{API}/entries/2026-02-02', {'note': 'Hola'}, format='json')

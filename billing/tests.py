@@ -90,12 +90,12 @@ def upload(kind, seconds=30):
 
 class PlanListTests(APITestCase):
     def test_the_app_gets_what_the_client_set(self):
-        """The table in the client's PDF of December 2026."""
+        """The table in the client's PDF, with the video and storage limits of 30 December 2026."""
         plans = self.client.get(f'{API}/plans').json()['data']
         table = [
             ('Basic', 0, 0, 1, 1, 1, 60, 0, 0, 1),
-            ('Silver', 3.99, 29.99, 3, 5, 5, 300, 1, 60, 20),
-            ('Gold', 6.99, 49.99, None, 20, 10, 600, 5, 180, 100),
+            ('Silver', 3.99, 29.99, 3, 5, 5, 300, 1, 180, 15),
+            ('Gold', 6.99, 49.99, None, 20, 10, 600, 3, 180, 30),
         ]
         keys = ('id', 'price', 'price_year', 'max_children', 'max_photos', 'max_audio', 'max_audio_seconds',
                 'max_videos', 'max_video_seconds', 'storage_gb')
@@ -166,8 +166,8 @@ class ChangePlanTests(MediaTestCase):
         res = self.add('audio', seconds=75)
         self.assertEqual(res.json()['message'], 'The Basic plan allows recordings of up to 1 min.')
         self.change(Plan.SILVER)
-        res = self.add('video', seconds=75, HTTP_ACCEPT_LANGUAGE='es')
-        self.assertEqual(res.json()['message'], 'El plan Plata permite videos de hasta 1 min.')
+        res = self.add('video', seconds=200, HTTP_ACCEPT_LANGUAGE='es')
+        self.assertEqual(res.json()['message'], 'El plan Plata permite videos de hasta 3 min.')
         self.assertEqual(self.client.get(f'{API}/entries/2026-11-05?child={self.mia.id}').status_code, 404)
 
     def test_the_app_cannot_say_another_length_than_the_file(self):
